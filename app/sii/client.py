@@ -764,11 +764,25 @@ class SIIClient:
         try:
             if not page.url.startswith(RCV_UI):
                 page.goto(RCV_UI + "#/index", wait_until="networkidle", timeout=60000)
-                page.wait_for_timeout(1500)
+            # Angular dibuja el selector antes de cargar las empresas. Una lectura
+            # inmediata puede devolver [] aunque la sesión y el certificado sirvan.
+            try:
+                page.wait_for_selector(
+                    "select[name=rut] option[value]:not([value=''])",
+                    state="attached", timeout=30000,
+                )
+            except Exception as exc:
+                raise SIIRCVError(
+                    "El Registro de Compras y Ventas no cargó la lista de empresas. "
+                    "Comprobá en el portal del SII que el titular esté autorizado "
+                    "para consultar empresas e intentá actualizar la lista más tarde."
+                ) from exc
             ruts = page.eval_on_selector_all(
                 "select[name=rut] option",
                 "els => els.map(e => e.value).filter(v => v && v.trim())",
             )
+            if not ruts:
+                raise SIIRCVError("El Registro de Compras y Ventas no mostró empresas autorizadas.")
             return [r.strip() for r in ruts]
         finally:
             if propia:

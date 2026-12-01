@@ -168,19 +168,25 @@ def estado_catalogo(db: Session, perfil_id: str) -> dict:
 
 def sincronizar(db: Session, perfil_id: str, client_id: str, client_secret: str) -> dict:
     datos = obtener_productos(perfil_id, client_id, client_secret)
+    if not datos:
+        raise ErrorProductos("Finnegans devolvió un catálogo vacío; se conservó la copia anterior.")
+    if any(not isinstance(fila, dict) for fila in datos):
+        raise ErrorProductos("Finnegans devolvió un producto con estructura inesperada.")
+    # producto/list usa mayúsculas en algunas bases y minúsculas en otras.
+    normalizados = [{str(clave).casefold(): valor for clave, valor in fila.items()} for fila in datos]
+    if not any(str(fila.get("codigo") or "").strip() for fila in normalizados):
+        raise ErrorProductos(
+            "Finnegans devolvió productos sin códigos reconocibles; se conservó la copia anterior."
+        )
     existentes = {
         producto.codigo: producto for producto in db.execute(
             select(ProductoFinnegans).where(ProductoFinnegans.perfil_id == perfil_id)
         ).scalars()
     }
-    if not datos and existentes:
-        raise ErrorProductos("Finnegans devolvió un catálogo vacío; se conservó la copia anterior.")
     ahora = datetime.utcnow()
     vistos = set()
-    for fila in datos:
-        if not isinstance(fila, dict):
-            raise ErrorProductos("Finnegans devolvió un producto con estructura inesperada.")
-        codigo = str(fila.get("Codigo") or "").strip()
+    for fila in normalizados:
+        codigo = str(fila.get("codigo") or "").strip()
         if not codigo:
             continue
         vistos.add(codigo)
@@ -188,12 +194,12 @@ def sincronizar(db: Session, perfil_id: str, client_id: str, client_secret: str)
         if producto is None:
             producto = ProductoFinnegans(perfil_id=perfil_id, codigo=codigo, nombre=codigo)
             db.add(producto)
-        producto.nombre = str(fila.get("Nombre") or codigo).strip()
-        producto.unidad_id_compra = fila.get("UnidadIDCompra")
-        producto.unidad = fila.get("Unidad")
-        producto.rubro = fila.get("NombreRubro")
-        producto.familia = fila.get("NombreFamilia")
-        producto.activo = fila.get("Activo") if isinstance(fila.get("Activo"), bool) else None
+        producto.nombre = str(fila.get("nombre") or fila.get("descripcion") or codigo).strip()
+        producto.unidad_id_compra = fila.get("unidadidcompra")
+        producto.unidad = fila.get("unidad")
+        producto.rubro = fila.get("nombrerubro")
+        producto.familia = fila.get("nombrefamilia")
+        producto.activo = fila.get("activo") if isinstance(fila.get("activo"), bool) else None
         producto.disponible = True
         producto.actualizado_at = ahora
     for codigo, producto in existentes.items():

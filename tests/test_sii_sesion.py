@@ -6,7 +6,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from app.sii import client as modulo_sii
-from app.sii.client import SIIClient, SIIConnectionError
+from app.sii.client import SIIClient, SIIConnectionError, SIIRCVError
 
 
 def _cliente() -> SIIClient:
@@ -149,6 +149,29 @@ def test_guardado_atomico_publica_estado_nuevo_completo():
 
         assert cliente.archivo_cookies.read_text(encoding="utf-8") == "nueva"
         assert list(carpeta.iterdir()) == [cliente.archivo_cookies]
+
+
+def test_empresas_espera_a_que_el_rcv_cargue_las_opciones():
+    pagina = Mock()
+    pagina.url = "https://www4.sii.cl/consdcvinternetui/#/index"
+    pagina.eval_on_selector_all.return_value = ["11111111-1"]
+    sesion = (pagina, Mock(), Mock(), Mock())
+
+    assert _cliente().get_empresas(session=sesion) == ["11111111-1"]
+
+    pagina.wait_for_selector.assert_called_once()
+    assert pagina.wait_for_selector.call_args.kwargs["state"] == "attached"
+
+
+def test_empresas_no_confunde_rcv_sin_cargar_con_lista_vacia():
+    pagina = Mock()
+    pagina.url = "https://www4.sii.cl/consdcvinternetui/#/index"
+    pagina.wait_for_selector.side_effect = TimeoutError("RCV sin opciones")
+
+    with TestCase().assertRaisesRegex(SIIRCVError, "no cargó la lista"):
+        _cliente().get_empresas(session=(pagina, Mock(), Mock(), Mock()))
+
+    pagina.eval_on_selector_all.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -121,7 +121,7 @@ class Empresa(Base):
 
 
 class EmpresasPerfilEstado(Base):
-    """Indica que se consultó la lista SII, incluso si el resultado quedó vacío."""
+    """Indica que se consultó y verificó la lista de empresas del SII."""
 
     __tablename__ = "empresas_perfil_estado"
 
@@ -327,7 +327,7 @@ class ProductoFinnegans(Base):
     unidad: Mapped[str | None] = mapped_column(String(100), nullable=True)
     rubro: Mapped[str | None] = mapped_column(String(200), nullable=True)
     familia: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    # producto/list no devuelve Activo. No se inventa un estado a partir del listado.
+    # Algunas bases no devuelven Activo; no se inventa un estado si falta.
     activo: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     disponible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     actualizado_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

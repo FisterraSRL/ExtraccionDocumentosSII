@@ -316,13 +316,17 @@ El RCV lista las 55 empresas representadas **solo por RUT**: `razonSocONombreEmp
 (`PATCH /api/empresas/{rut}`), que **siempre manda** sobre el automático. Las empresas
 que el SII deja de listar se marcan `autorizada=False`, no se borran.
 `empresas_perfil` guarda qué empresas puede consultar cada certificado y si aparecen
-en el Portal FE; `empresas_perfil_estado` distingue una consulta sin empresas de un
-perfil todavía no consultado. Al pulsar **Usar este certificado**, la bandeja usa la
-lista guardada de ese perfil o la obtiene del SII una sola vez si falta. Un cambio de
+en el Portal FE; `empresas_perfil_estado` marca una lista verificada. El RCV pinta
+su selector antes de cargar las opciones: `get_empresas()` espera una empresa real
+y falla con un mensaje claro si el módulo no inicializa. No se guarda una respuesta
+vacía ni se borran asociaciones anteriores por un fallo de carga. Las marcas vacías
+de versiones previas se vuelven a consultar. Al pulsar **Usar este certificado**, la
+bandeja usa la lista guardada de ese perfil o la obtiene del SII si falta. Un cambio de
 perfil limpia la selección y los documentos visibles antes de cargarla. Los perfiles
 ya consultados nunca heredan la lista de otro certificado. Se reutiliza la sesión SII
-existente: no se fuerza un login en cada cambio de perfil. `POST /api/empresas/refrescar`
-sigue disponible para forzar una consulta nueva.
+existente: no se fuerza un login en cada cambio de perfil. El botón de actualización
+junto al selector de empresas usa `POST /api/empresas/refrescar` para consultar nuevas
+autorizaciones del certificado sin sincronizar todavía los documentos.
 
 ### Ítems: se leen del PDF
 
@@ -541,9 +545,12 @@ Catálogos útiles, todos de solo lectura:
 `transaccionSubtipo/list` responden 501: no existen.
 
 **Catálogo de productos (primera versión):** OAuth respondió un token de texto plano y
-`producto/list` devolvió una lista JSON completa, sin paginación visible. La lista trae
-`Codigo`, `Nombre`, `UnidadIDCompra`, `Unidad`, `NombreRubro` y `NombreFamilia`; no trae
-un ID distinto de `Codigo` ni el campo `Activo` (el detalle individual sí lo tiene).
+`producto/list` devolvió una lista JSON completa, sin paginación visible. El esquema
+varía según la base: una devuelve `Codigo`, `Nombre`, `UnidadIDCompra`, `Unidad`,
+`NombreRubro` y `NombreFamilia` sin `Activo`; otra devuelve `codigo`, `nombre`,
+`descripcion` y `activo`. El importador acepta ambos formatos y falla si ninguna
+fila tiene un código reconocible; no marca una sincronización vacía como exitosa.
+No se observó un ID de producto distinto del código.
 La copia local se guarda por perfil en `productos_finnegans`. El transporte usa POST
 OAuth con secreto en header, cachea el token por perfil y renueva tras un 401.
 El filtro de fecha documentado oficialmente se llama `desde`, no `updatedSince`; la

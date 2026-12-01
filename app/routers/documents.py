@@ -257,6 +257,11 @@ def _refrescar_empresas(db: Session):
         session = client.abrir_sesion(headless=True)
         try:
             ruts = client.get_empresas(session=session)
+            if not ruts:
+                raise sii.SIIRCVError(
+                    "El Registro de Compras y Ventas no mostró empresas autorizadas; "
+                    "la lista anterior se conserva."
+                )
             nombradas = client.get_empresas_con_nombre(session=session)
         finally:
             client.cerrar_sesion(session)
@@ -325,7 +330,13 @@ def asegurar_empresas_perfil(db: Session = Depends(get_db)):
     except configuracion_sii.ConfiguracionSIIError:
         perfil = None
     if perfil and db.get(EmpresasPerfilEstado, perfil):
-        return listar_empresas(db)
+        tiene_empresas = db.execute(
+            select(EmpresaPerfil.empresa_rut).where(EmpresaPerfil.perfil_id == perfil).limit(1)
+        ).first()
+        if tiene_empresas:
+            return listar_empresas(db)
+        # Versiones anteriores podían marcar como consultada una lista vacía
+        # cuando Angular todavía no había terminado de inicializar el RCV.
     return refrescar_empresas(db)
 
 

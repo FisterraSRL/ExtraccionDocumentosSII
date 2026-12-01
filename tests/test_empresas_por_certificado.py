@@ -1,7 +1,9 @@
 """La bandeja muestra solo las empresas consultadas con el certificado activo."""
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from fastapi import Response
@@ -51,6 +53,7 @@ def test_la_lista_y_sincronizacion_se_aislan_por_certificado():
     sii_falso = SimpleNamespace(
         SIIClient=_SIIPrueba,
         SIIBloqueadoError=type("Bloqueado", (Exception,), {}),
+        SIIConnectionError=type("Conexion", (Exception,), {}),
         SIIAuthenticationError=type("Autenticacion", (Exception,), {}),
         SIIRCVError=type("RCV", (Exception,), {}),
     )
@@ -95,6 +98,49 @@ def test_la_lista_y_sincronizacion_se_aislan_por_certificado():
                 Response(), db,
             )
             assert db.get(EmpresasPerfilEstado, "perfil-a") is None
+
+
+def test_resultado_vacio_no_pisa_empresas_ni_se_guarda_como_consultado():
+    motor = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(motor)
+    error_rcv = type("RCV", (Exception,), {})
+    sii_falso = SimpleNamespace(
+        SIIClient=_SIIPrueba,
+        SIIBloqueadoError=type("Bloqueado", (Exception,), {}),
+        SIIConnectionError=type("Conexion", (Exception,), {}),
+        SIIAuthenticationError=type("Autenticacion", (Exception,), {}),
+        SIIRCVError=error_rcv,
+    )
+    with Session(motor, autoflush=False) as db, patch.object(
+        configuracion_sii, "perfil_activo_id", return_value="perfil-nuevo"
+    ), patch.object(
+        configuracion_sii, "credenciales_sii_activas",
+        return_value=("00000000-0", "archivo_prueba.pfx", "clave_prueba", "perfil-nuevo"),
+    ), patch.object(documents, "_sin_navegador", return_value=None), patch.object(
+        documents, "_sii", return_value=sii_falso,
+    ):
+        db.add(Empresa(rut="11111111-1", autorizada=True))
+        db.commit()
+        _SIIPrueba.ruts = []
+
+        with pytest.raises(Exception, match="no mostró empresas autorizadas"):
+            documents.asegurar_empresas_perfil(db)
+
+        assert db.get(EmpresasPerfilEstado, "perfil-nuevo") is None
+        assert db.get(Empresa, "11111111-1").autorizada is True
+
+
+def test_marca_antigua_sin_empresas_vuelve_a_consultar_sii():
+    motor = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(motor)
+    with Session(motor) as db, patch.object(
+        configuracion_sii, "perfil_activo_id", return_value="perfil-vacio"
+    ), patch.object(documents, "refrescar_empresas", return_value=[]) as refrescar:
+        db.add(EmpresasPerfilEstado(perfil_id="perfil-vacio", consultado_at=datetime.now(timezone.utc)))
+        db.commit()
+
+        assert documents.asegurar_empresas_perfil(db) == []
+        refrescar.assert_called_once_with(db)
 
 
 if __name__ == "__main__":

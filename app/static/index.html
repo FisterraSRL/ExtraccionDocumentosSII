@@ -484,7 +484,7 @@
             <span class="empresa-meta" id="perfilDisponibleEstado"></span>
           </div>
           <div class="campo-bandeja">
-            <div class="campo-encabezado"><label for="empresaSelect">Empresa del certificado</label><button class="link-btn" id="renombrarBtn" type="button" title="El SII entrega solo el RUT, no el nombre">Ponerle nombre</button></div>
+            <div class="campo-encabezado"><label for="empresaSelect">Empresa del certificado</label><span><button class="link-btn" id="actualizarEmpresasBtn" type="button" title="Actualizar las empresas autorizadas para este certificado desde el SII" aria-label="Actualizar empresas del certificado">↻</button> <button class="link-btn" id="renombrarBtn" type="button" title="El SII entrega solo el RUT, no el nombre">Ponerle nombre</button></span></div>
             <select id="empresaSelect" aria-label="Empresa a consultar">
               <option value="">Cargando empresas…</option>
             </select>
@@ -2131,6 +2131,17 @@
     try { localStorage.setItem("empresaActual", empresaActual); } catch(err){}
     restaurarBandeja();
     sugerirDestino();
+  });
+
+  document.getElementById("actualizarEmpresasBtn").addEventListener("click", function(){
+    var boton = this;
+    boton.disabled = true;
+    apiFetch("/api/empresas/refrescar", {method:"POST"}).then(function(r){
+      if(!r.ok) throw new Error(r.data.detail || "No se pudieron actualizar las empresas del SII.");
+      return loadEmpresas();
+    }).then(function(){ showToast("Lista de empresas actualizada."); })
+      .catch(function(error){ showToast(error.message, true); })
+      .finally(function(){ boton.disabled = false; });
   });
 
   [empresaDestino, workflowCodigo].forEach(function(campo){
