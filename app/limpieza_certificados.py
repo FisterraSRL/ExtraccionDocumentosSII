@@ -88,6 +88,11 @@ def _eliminar_bajo_bloqueo(db: Session, perfil_id: str, facturas_esperadas: int,
             "Las facturas o empresas cambiaron desde la confirmación. Revisá la limpieza y confirmá otra vez."
         )
     ruts = impacto.pop("_ruts_exclusivas")
+    contextos_alternos = {
+        configuracion_sii.contexto_finnegans(perfil_id, rut)
+        for rut, estado in configuracion_sii.estado_finnegans_empresas(perfil_id).items()
+        if estado["usa_otra_base_finnegans"]
+    } - {perfil_id}
     ids = select(Documento.id).where(Documento.empresa_rut.in_(ruts))
     try:
         productos_afectados = set(db.scalars(select(AparicionProductoSII.producto_sii_id).where(
@@ -103,6 +108,11 @@ def _eliminar_bajo_bloqueo(db: Session, perfil_id: str, facturas_esperadas: int,
                        DistribucionCentroCosto, ProductoFinnegans, SincronizacionProductos,
                        EmpresaPerfil, EmpresasPerfilEstado):
             db.execute(delete(modelo).where(modelo.perfil_id == perfil_id),
+                       execution_options={"synchronize_session": False})
+        for modelo in (UsuarioEmpresaFinnegans, EquivalenciaProducto, SugerenciaProducto,
+                       AsociacionItem, DistribucionCentroCosto, ProductoFinnegans,
+                       SincronizacionProductos):
+            db.execute(delete(modelo).where(modelo.perfil_id.in_(contextos_alternos)),
                        execution_options={"synchronize_session": False})
         db.execute(delete(Documento).where(Documento.empresa_rut.in_(ruts)),
                    execution_options={"synchronize_session": False})

@@ -134,13 +134,10 @@ def test_folio_con_descuento_e_iva_incluido_conserva_originales_y_concilia():
     for linea in productos[2:]:
         origen = productos[0] if linea["ProductoCodigo"] == "BANQUITO" else productos[1]
         assert linea["DimensionDistribucion"] == origen["DimensionDistribucion"]
-    assert all(linea["DimensionDistribucion"] == [{
-        "dimensionCodigo": "DIMCTC", "distribucionCodigo": "", "tipoCalculo": "2",
-        "distribucionItems": [{"codigo": "5", "porcentaje": 100}],
-    }] for linea in productos)
+    assert all(linea["DimensionDistribucion"] == [] for linea in productos)
     assert sum(Decimal(str(p["Cantidad"])) * Decimal(str(p["Precio"]))
                for p in productos) == 58765
-    assert payload["Conceptos"][0]["ConceptoImporte"] == 11165
+    assert "Conceptos" not in payload
     assert payload["ImporteTotalControl"] == 69930
     assert documento.items == items
 
@@ -173,7 +170,7 @@ def test_descuento_exento_reduce_producto_y_concepto_exento():
     assert payload["Productos"][0]["ImporteExento"] == 1000
     assert payload["Productos"][1]["ProductoCodigo"] == payload["Productos"][0]["ProductoCodigo"]
     assert payload["Productos"][1]["ImporteExento"] == -100
-    assert payload["Conceptos"][1]["ConceptoImporteGravado"] == 900
+    assert "Conceptos" not in payload
     assert sum(Decimal(str(p["Cantidad"])) * Decimal(str(p["Precio"]))
                for p in payload["Productos"]) == 900
 
@@ -281,8 +278,7 @@ def test_cargos_del_sii_se_compensan_sin_cambiar_base_iva_ni_total():
     ]
     assert primero["Productos"][-1]["ProductoCodigo"] == "AACZ-2048"
     assert (primero["Productos"][-1]["Cantidad"], primero["Productos"][-1]["Precio"]) == (-1, 358)
-    assert primero["Conceptos"][0]["ConceptoImporteGravado"] == 51541
-    assert primero["Conceptos"][1]["ConceptoImporteGravado"] == 0
+    assert "Conceptos" not in primero
     assert primero["ImporteTotalControl"] == 61334
     assert documento.items == items
 

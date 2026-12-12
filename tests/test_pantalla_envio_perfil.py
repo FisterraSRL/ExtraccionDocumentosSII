@@ -29,7 +29,8 @@ def test_el_lote_conserva_el_perfil_confirmado():
         elif path == "/api/certificados-disponibles":
             datos = {"activo": "perfil-a", "perfiles": [{"id": "perfil-a", "nombre": "Perfil A"}]}
         elif path == "/api/finnegans/parametros-envio":
-            datos = {"empresa_codigo": "", "workflow_codigo": "FLUJO_BASE"}
+            datos = {"empresa_codigo": "", "workflow_codigo": "FLUJO_PRUEBA",
+                     "subtipo_codigo": "FC"}
         elif path == "/api/finnegans/empresas-permitidas":
             datos = {"perfil": "perfil-a", "empresas": [{"codigo": "EMPRESA_A", "nombre": "Empresa A"}]}
         elif path == "/api/empresas":
@@ -41,7 +42,9 @@ def test_el_lote_conserva_el_perfil_confirmado():
         elif path == "/api/documents/1/finnegans":
             consulta = parse_qs(urlparse(ruta.request.url).query)
             vistas.append(consulta)
-            datos = {"EmpresaCodigo": consulta["empresa_codigo"][0], "WorkflowCodigo": consulta["workflow_codigo"][0]}
+            datos = {"EmpresaCodigo": consulta["empresa_codigo"][0],
+                     "WorkflowCodigo": consulta["workflow_codigo"][0],
+                     "TransaccionSubtipoCodigo": "FC"}
             encabezados["X-Perfil-Finnegans"] = "perfil-a"
         elif path == "/api/documents/send":
             envios.append(ruta.request.post_data_json)
@@ -67,9 +70,11 @@ def test_el_lote_conserva_el_perfil_confirmado():
         pagina.locator('input[data-action="select"][data-id="1"]').check()
         pagina.get_by_label("Empresa Destino").locator('option[value="EMPRESA_A"]').wait_for(state="attached")
         assert pagina.get_by_label("Empresa Destino").input_value() == ""
-        assert pagina.get_by_label("Workflow").input_value() == "FLUJO_BASE"
+        assert pagina.get_by_label("Workflow").input_value() == "FLUJO_PRUEBA"
+        assert not pagina.get_by_label("Workflow").is_editable()
+        assert pagina.get_by_label("Código tipo documento").input_value() == "FC"
+        assert not pagina.get_by_label("Código tipo documento").is_editable()
         pagina.get_by_label("Empresa Destino").select_option("EMPRESA_A")
-        pagina.get_by_label("Workflow").fill("FLUJO_PRUEBA")
         for ancho, alto in [(1366, 768), (390, 844)]:
             pagina.set_viewport_size({"width": ancho, "height": alto})
             cabecera = pagina.locator(".cabecera-bandeja")
@@ -95,7 +100,8 @@ def test_el_lote_conserva_el_perfil_confirmado():
         pagina.wait_for_function("document.querySelector('#toast').textContent.includes('1 enviado')")
         assert vistas == [{"empresa_codigo": ["EMPRESA_A"], "workflow_codigo": ["FLUJO_PRUEBA"]}]
         assert envios == [{"ids": [1], "perfil_esperado": "perfil-a",
-                           "empresa_codigo": "EMPRESA_A", "workflow_codigo": "FLUJO_PRUEBA"}]
+                           "empresa_codigo": "EMPRESA_A", "workflow_codigo": "FLUJO_PRUEBA",
+                           "subtipo_codigo_esperado": "FC"}]
         navegador.close()
 
 

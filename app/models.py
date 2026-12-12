@@ -242,7 +242,6 @@ class Documento(Base):
     # Queda escrito cuando la suma de los ítems no cuadra con los totales del documento
     # (descuentos globales, otros cobros). El desglose se muestra igual, con la salvedad.
     items_observacion: Mapped[str | None] = mapped_column(Text, nullable=True)
-
     # XML original del DTE, guardado tal cual para trazabilidad (ver requisitos: "guardar
     # el XML original de cada documento como respaldo", dado que no hay notificaciones/alertas
     # separadas y el portal es la única fuente de verdad).
@@ -270,12 +269,22 @@ class Documento(Base):
 
     @property
     def pdf_disponible(self) -> bool:
-        """Hay PDF para mostrar, esté guardado o haya que ir a buscarlo al SII.
+        """Hay PDF guardado o recuperable desde el origen del detalle.
 
         Es lo que decide si el portal ofrece el botón. Que esté guardado o no cambia
         cuánto tarda, no si existe.
         """
-        return self.pdf_contenido is not None or self.pdf_codigo is not None
+        return (self.pdf_contenido is not None or self.pdf_codigo is not None
+                or self.origen_detalle == "gdexpress")
+
+    @property
+    def origen_detalle(self) -> str | None:
+        """El XML identifica a GDExpress; el Portal FE solo entrega código de PDF."""
+        if self.xml_original:
+            return "gdexpress"
+        if self.pdf_codigo:
+            return "sii"
+        return None
 
     @property
     def tipo_nombre(self) -> str:
@@ -444,6 +453,8 @@ class EmpresaOut(BaseModel):
     nombre_mostrado: str
     autorizada: bool
     en_portal_fe: bool | None = None
+    usa_gdexpress: bool = False
+    usa_otra_base_finnegans: bool = False
     ultima_sincronizacion: datetime | None = None
     documentos: int = 0
     pendientes: int = 0
@@ -484,6 +495,7 @@ class DocumentoOut(BaseModel):
     descuento_global: float | None = None
     tiene_pdf: bool = False
     pdf_disponible: bool = False
+    origen_detalle: str | None = None
     estado: EstadoDocumento
     fecha_envio: datetime | None = None
     finnegans_id: str | None = None
@@ -522,6 +534,7 @@ class EnviarLote(BaseModel):
     perfil_esperado: str | None = None
     empresa_codigo: CodigoEnvio | None = None
     workflow_codigo: CodigoEnvio | None = None
+    subtipo_codigo_esperado: str | None = None
 
 
 class ConfirmacionReenvio(BaseModel):

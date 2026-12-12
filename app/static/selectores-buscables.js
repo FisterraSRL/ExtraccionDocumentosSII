@@ -55,8 +55,24 @@
       campo.disabled=bloqueado;flecha.disabled=bloqueado;caja.classList.toggle("bloqueado",bloqueado);
       if(bloqueado&&!lista.hidden)cerrar();
     }
+    function posicionar(){
+      if(lista.hidden)return;
+      var rect=fila.getBoundingClientRect(),margen=8,separacion=4;
+      if(rect.bottom<=0||rect.top>=window.innerHeight){cerrar();return;}
+      var debajo=window.innerHeight-rect.bottom-separacion-margen;
+      var encima=rect.top-separacion-margen;
+      var arriba=debajo<Math.min(200,lista.scrollHeight)&&encima>debajo;
+      var alto=Math.min(240,Math.max(40,arriba?encima:debajo));
+      var ancho=Math.min(rect.width,window.innerWidth-2*margen);
+      lista.style.position="fixed";
+      lista.style.width=ancho+"px";
+      lista.style.left=Math.max(margen,Math.min(rect.left,window.innerWidth-margen-ancho))+"px";
+      lista.style.maxHeight=alto+"px";
+      lista.style.top=(arriba?rect.top-separacion-Math.min(lista.scrollHeight,alto):rect.bottom+separacion)+"px";
+    }
     function cerrar(){
       lista.hidden=true;campo.setAttribute("aria-expanded","false");buscando=false;indiceActivo=-1;
+      lista.removeAttribute("style");caja.appendChild(lista);
       sincronizar();
     }
     function pintar(texto){
@@ -82,7 +98,8 @@
     }
     function abrir(){
       if(select.disabled)return;
-      buscando=true;campo.value="";pintar("");lista.hidden=false;
+      buscando=true;campo.value="";pintar("");document.body.appendChild(lista);lista.hidden=false;
+      posicionar();
       campo.setAttribute("aria-expanded","true");campo.focus();
     }
     function elegir(valor){
@@ -98,9 +115,9 @@
     }
     campo.addEventListener("focus",function(){if(!buscando)abrir()});
     campo.addEventListener("blur",function(){
-      setTimeout(function(){if(!caja.contains(document.activeElement)&&!lista.hidden)cerrar()},0);
+      setTimeout(function(){if(!caja.contains(document.activeElement)&&!lista.contains(document.activeElement)&&!lista.hidden)cerrar()},0);
     });
-    campo.addEventListener("input",function(){buscando=true;pintar(campo.value);lista.hidden=false;campo.setAttribute("aria-expanded","true")});
+    campo.addEventListener("input",function(){buscando=true;pintar(campo.value);lista.hidden=false;posicionar();campo.setAttribute("aria-expanded","true")});
     campo.addEventListener("keydown",function(e){
       if(e.key==="Escape"){if(!lista.hidden){e.preventDefault();e.stopPropagation();cerrar()}return}
       if(e.key==="Tab"){cerrar();return}
@@ -120,8 +137,10 @@
     flecha.addEventListener("click",function(){if(lista.hidden)abrir();else cerrar()});
     select.addEventListener("change",function(){buscando=false;sincronizar()});
     select.addEventListener("focus",function(){campo.focus()});
-    document.addEventListener("pointerdown",function(e){if(!caja.contains(e.target)&&!lista.hidden)cerrar()});
-    new MutationObserver(function(){sincronizar();if(!lista.hidden)pintar(campo.value)}).observe(select,{
+    document.addEventListener("pointerdown",function(e){if(!caja.contains(e.target)&&!lista.contains(e.target)&&!lista.hidden)cerrar()});
+    document.addEventListener("scroll",function(e){if(!lista.hidden&&e.target!==lista)posicionar()},true);
+    window.addEventListener("resize",function(){if(!lista.hidden)posicionar()});
+    new MutationObserver(function(){sincronizar();if(!lista.hidden){pintar(campo.value);posicionar()}}).observe(select,{
       childList:true,subtree:true,attributes:true,attributeFilter:["disabled","selected","label"]
     });
     var propiedad=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value");

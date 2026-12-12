@@ -169,7 +169,7 @@ class PermisosDeUsuario(unittest.TestCase):
             db.flush()
             self.assertEqual(usuarios.catalogo_empresas_sii("uno", db), {
                 "consultado": True,
-                "empresas": [{"rut": "11111111-1", "nombre": "Empresa A"}],
+                "empresas": [{"rut": "11111111-1", "nombre": "Empresa A", "otra_base_finnegans": False}],
             })
             usuario = Usuario(email="usuario@example.invalid", password_hash="hash", rol="usuario")
             db.add(usuario)

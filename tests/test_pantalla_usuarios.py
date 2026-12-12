@@ -69,7 +69,7 @@ def test_crear_y_editar_usuario_con_permisos():
             "email": "tester@example.invalid", "password": "clave-de-prueba-regular",
             "rol": "usuario", "activo": True,
             "certificados": [{"perfil_id": "perfil-uno", "empresas_sii": ["11111111-1"],
-                              "empresas": ["EMPRESA-A"]}],
+                              "empresas": ["EMPRESA-A"], "empresas_por_empresa_sii": {}}],
         }]
         assert pagina.locator(".item.active").count() == 1
         assert pagina.locator('.empresas-sii input[value="11111111-1"]').is_checked()

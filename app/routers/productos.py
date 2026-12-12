@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+import threading
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -14,17 +15,39 @@ from app.auth import requiere_sesion_gestion
 from app.db import get_db
 from app.finnegans.catalogo import ErrorCatalogoFinnegans
 from app.finnegans.client import FinnegansAPIError, FinnegansClient, FinnegansConfigError
-from app.models import DistribucionCentroCosto, Documento
+from app.models import DistribucionCentroCosto, Documento, SincronizacionProductos
 
 
 router = APIRouter(prefix="/api", tags=["productos"], dependencies=[Depends(requiere_sesion_gestion)])
+_candados_catalogo: dict[str, threading.Lock] = {}
+_candados_guardia = threading.Lock()
 
 
-def _perfil_gestion() -> str:
+def _candado_catalogo(contexto: str) -> threading.Lock:
+    with _candados_guardia:
+        return _candados_catalogo.setdefault(contexto, threading.Lock())
+
+
+def _perfil_gestion(db: Session = Depends(get_db)) -> str:
     try:
-        return configuracion_sii.perfil_activo_id()
+        from app import usuarios
+        return usuarios.exigir_perfil(usuarios.principal_actual(), db)
     except configuracion_sii.ConfiguracionSIIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _contexto(perfil_id: str, empresa_rut: str | None = None) -> str:
+    return configuracion_sii.contexto_finnegans(perfil_id, empresa_rut) if empresa_rut else perfil_id
+
+
+def _contexto_documento(perfil_id: str, documento: Documento) -> str:
+    return _contexto(perfil_id, documento.empresa_rut)
+
+
+def _exigir_empresa_sii(db: Session, perfil_id: str, empresa_rut: str) -> None:
+    from app import usuarios
+    if empresa_rut not in usuarios.ruts_sii_permitidos(usuarios.principal_actual(), db, perfil_id):
+        raise HTTPException(status_code=403, detail="No tenés acceso a esta empresa del SII.")
 
 
 class SeleccionProducto(BaseModel):
@@ -50,6 +73,7 @@ def consultar_centros_costo(
         raise HTTPException(status_code=404, detail="Documento no encontrado.")
     from app.routers.documents import _exigir_documento_permitido
     _exigir_documento_permitido(db, documento)
+    perfil_id = _contexto_documento(perfil_id, documento)
     respuesta = {}
     for indice, item in enumerate(documento.items or []):
         registro = db.get(DistribucionCentroCosto, (perfil_id, documento_id, indice))
@@ -69,6 +93,8 @@ def guardar_centros_costo(
         raise HTTPException(status_code=404, detail="Documento no encontrado.")
     from app.routers.documents import _exigir_documento_permitido
     _exigir_documento_permitido(db, documento)
+    perfil_base = perfil_id
+    perfil_id = _contexto_documento(perfil_id, documento)
     if not documento.items or not 0 <= indice < len(documento.items):
         raise HTTPException(status_code=422, detail="El ítem indicado no existe en el documento.")
     centros = [{"codigo": item.codigo.strip(), "porcentaje": item.porcentaje}
@@ -82,7 +108,8 @@ def guardar_centros_costo(
 
     if centros:
         try:
-            _, client_id, client_secret = configuracion_sii.credenciales_finnegans_activas(perfil_id)
+            _, client_id, client_secret = configuracion_sii.credenciales_finnegans_para_empresa(
+                perfil_base, documento.empresa_rut)
             cliente = FinnegansClient(perfil_id, client_id, client_secret)
             for item in centros:
                 detalle = cliente._pedir("GET", "centroCosto/" + quote(item["codigo"], safe=""))
@@ -120,20 +147,29 @@ def guardar_centros_costo(
 
 @router.get("/productos/estado")
 def estado_productos(
-    response: Response, perfil_id: str = Depends(_perfil_gestion), db: Session = Depends(get_db)
+    response: Response, perfil_id: str = Depends(_perfil_gestion), db: Session = Depends(get_db),
+    empresa_rut: str | None = None,
 ):
+    if empresa_rut:
+        _exigir_empresa_sii(db, perfil_id, empresa_rut)
     response.headers["Cache-Control"] = "no-store"
-    return productos.estado_catalogo(db, perfil_id)
+    return productos.estado_catalogo(db, _contexto(perfil_id, empresa_rut))
 
 
 @router.post("/productos/sincronizar")
 def sincronizar_productos(
     response: Response, perfil_id: str = Depends(_perfil_gestion),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db), empresa_rut: str | None = None,
 ):
     try:
-        _, client_id, client_secret = configuracion_sii.credenciales_finnegans_activas(perfil_id)
-        resultado = productos.sincronizar(db, perfil_id, client_id, client_secret)
+        if empresa_rut:
+            _exigir_empresa_sii(db, perfil_id, empresa_rut)
+            contexto, client_id, client_secret = configuracion_sii.credenciales_finnegans_para_empresa(
+                perfil_id, empresa_rut)
+        else:
+            contexto, client_id, client_secret = configuracion_sii.credenciales_finnegans_para_perfil(perfil_id)
+        with _candado_catalogo(contexto):
+            resultado = productos.sincronizar(db, contexto, client_id, client_secret)
         response.headers["Cache-Control"] = "no-store"
         return resultado
     except configuracion_sii.PerfilActivoCambiadoError as exc:
@@ -146,12 +182,40 @@ def sincronizar_productos(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.post("/productos/asegurar")
+def asegurar_productos_empresa(
+    empresa_rut: str, response: Response, perfil_id: str = Depends(_perfil_gestion),
+    db: Session = Depends(get_db),
+):
+    """Carga una sola vez el catálogo de una base particular al elegir su empresa SII."""
+    _exigir_empresa_sii(db, perfil_id, empresa_rut)
+    try:
+        contexto, client_id, client_secret = configuracion_sii.credenciales_finnegans_para_empresa(
+            perfil_id, empresa_rut)
+        if contexto == perfil_id:
+            raise HTTPException(status_code=422, detail="Esta empresa usa la base Finnegans del certificado.")
+        with _candado_catalogo(contexto):
+            sincronizacion = db.get(SincronizacionProductos, contexto)
+            estado = productos.estado_catalogo(db, contexto)
+            descargado = sincronizacion is None or estado["cantidad"] == 0
+            if descargado:
+                estado = productos.sincronizar(db, contexto, client_id, client_secret)
+        response.headers["Cache-Control"] = "no-store"
+        return {**estado, "sincronizado": descargado}
+    except configuracion_sii.ConfiguracionSIIError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (ErrorCatalogoFinnegans, productos.ErrorProductos) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.get("/productos")
 def buscar_productos(
     q: str = "", limite: int = 8, perfil_id: str = Depends(_perfil_gestion),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db), empresa_rut: str | None = None,
 ):
-    return {"productos": productos.buscar(db, perfil_id, q, limite)}
+    if empresa_rut:
+        _exigir_empresa_sii(db, perfil_id, empresa_rut)
+    return {"productos": productos.buscar(db, _contexto(perfil_id, empresa_rut), q, limite)}
 
 
 @router.post("/documents/{documento_id}/productos/preparar")
@@ -164,6 +228,7 @@ def preparar_productos(
         raise HTTPException(status_code=404, detail="Documento no encontrado.")
     from app.routers.documents import _exigir_documento_permitido
     _exigir_documento_permitido(db, documento)
+    perfil_id = _contexto_documento(perfil_id, documento)
     try:
         items = productos.preparar(db, perfil_id, documento)
     except productos.ErrorProductos as exc:
@@ -182,6 +247,7 @@ def elegir_producto(
         raise HTTPException(status_code=404, detail="Documento no encontrado.")
     from app.routers.documents import _exigir_documento_permitido
     _exigir_documento_permitido(db, documento)
+    perfil_id = _contexto_documento(perfil_id, documento)
     try:
         resultado = productos.guardar_asociacion(
             db, perfil_id, documento, indice, datos.codigo

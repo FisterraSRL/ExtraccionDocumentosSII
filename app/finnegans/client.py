@@ -26,8 +26,9 @@ ejemplo que el dueño del proyecto exportó desde el propio ERP:
   empresas. Configurable por si eso cambia.
 
 Cuidado con dos cosas que la documentación no deja ver y el documento real sí:
-`Conceptos` es el **desglose impositivo** (IVA y base gravada), no las líneas de gasto;
-las líneas van en `Productos` con un código del maestro.
+Las líneas van en `Productos` con un código del maestro. Por decisión actual del
+usuario, `Conceptos` se omite; el IVA del SII solo interviene en la conciliación
+interna del total.
 """
 from __future__ import annotations
 
@@ -43,7 +44,6 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
-from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from app.config import settings
@@ -54,9 +54,6 @@ from app.descuentos import (
 from app.models import Documento
 
 log = logging.getLogger(__name__)
-
-CENTRO_COSTO_PRUEBA = "5"
-BIEN_USO_PRUEBA = "EPRUEB-001"
 
 # La lista no incluye RUT: resolver 208 empresas por detalle en cada vista previa
 # demoraba minutos. La copia dura solo lo necesario para revisar y enviar un lote.
@@ -167,39 +164,13 @@ def _importe(valor: object) -> Decimal:
         raise FinnegansMapeoError("Un importe del documento no tiene formato numérico.") from exc
 
 
-def _dimension_centro_costo(centros: list[dict]) -> list[dict]:
-    if not centros or sum(_importe(c.get("porcentaje")) for c in centros) != 100:
-        raise FinnegansMapeoError(
-            "La distribución de Centros de Costo debe sumar exactamente 100 %."
-        )
-    items = []
-    for centro in centros:
-        codigo = str(centro.get("codigo") or "").strip()
-        porcentaje = _importe(centro.get("porcentaje"))
-        if not codigo or porcentaje <= 0:
-            raise FinnegansMapeoError(
-                "Cada Centro de Costo debe tener código y porcentaje positivo."
-            )
-        items.append({
-            "codigo": codigo,
-            "porcentaje": int(porcentaje) if porcentaje == porcentaje.to_integral_value()
-            else float(porcentaje),
-        })
-    return [{
-        "dimensionCodigo": "DIMCTC",
-        "distribucionCodigo": "",
-        "tipoCalculo": "2",
-        "distribucionItems": items,
-    }]
-
-
-def _total_calculado(payload: dict) -> Decimal:
+def _total_calculado(documento: Documento, payload: dict) -> Decimal:
     # En el ejemplo oficial de facturaCompra, ImporteExento es parte del precio
     # (10 × 1500 contiene 10000 exentos), no un importe adicional al precio.
     return sum(
         _importe(linea["Cantidad"]) * _importe(linea["Precio"])
         for linea in payload["Productos"]
-    ) + sum(_importe(concepto["ConceptoImporte"]) for concepto in payload["Conceptos"])
+    ) + _importe(documento.iva)
 
 
 def _agregar_lineas_de_ajuste(documento: Documento, payload: dict,
@@ -212,8 +183,7 @@ def _agregar_lineas_de_ajuste(documento: Documento, payload: dict,
 
     def agregar_linea(
         importe: Decimal, descripcion: str, es_exento: bool,
-        codigo: str | None = None, copiar_centro: bool = True,
-        indice_origen: int = 0,
+        codigo: str | None = None,
     ) -> None:
         if not importe:
             return
@@ -229,8 +199,6 @@ def _agregar_lineas_de_ajuste(documento: Documento, payload: dict,
             ) if es_exento else 0,
             "Descripcion": descripcion,
         }
-        if copiar_centro and productos[indice_origen].get("DimensionDistribucion"):
-            linea["DimensionDistribucion"] = deepcopy(productos[indice_origen]["DimensionDistribucion"])
         productos.append(linea)
 
     if documento.items:
@@ -294,8 +262,7 @@ def _agregar_lineas_de_ajuste(documento: Documento, payload: dict,
                 linea_exenta = es_exento
             agregar_linea(
                 -descuento.importe, etiqueta, linea_exenta,
-                codigo=codigo_linea, copiar_centro=descuento.origen == "item",
-                indice_origen=descuento.indice if descuento.origen == "item" else 0,
+                codigo=codigo_linea,
             )
 
         if iva_en_precios:
@@ -309,7 +276,6 @@ def _agregar_lineas_de_ajuste(documento: Documento, payload: dict,
                     f"IVA incluido en precio del ítem {indice + 1}: -${importe}",
                     es_exento=False,
                     codigo=productos[indice]["ProductoCodigo"],
-                    indice_origen=indice,
                 )
 
         base_productos = sum(
@@ -334,7 +300,6 @@ def _agregar_lineas_de_ajuste(documento: Documento, payload: dict,
                 diferencia_base, "Ajuste de redondeo de base del SII",
                 es_exento or bool(conciliacion.items_exentos and diferencia_base < 0),
                 codigo=(codigo_redondeo if diferencia_base < 0 and conciliacion.descuentos else None),
-                copiar_centro=not (diferencia_base < 0 and conciliacion.descuentos),
             )
 
     if not documento.items and not (neto or iva or exento):
@@ -370,11 +335,11 @@ def ajuste_importe_exento(documento: Documento, payload: dict) -> Decimal:
 
 
 def _validar_total_control(documento: Documento, payload: dict) -> None:
-    calculado = _total_calculado(payload)
+    calculado = _total_calculado(documento, payload)
     total = _importe(payload["ImporteTotalControl"])
     if calculado != total:
         raise FinnegansMapeoError(
-            f"Folio {documento.folio}: los productos y conceptos suman "
+            f"Folio {documento.folio}: los productos más el IVA del SII suman "
             f"${calculado}, pero el total del SII es ${total}. "
             "Se conservaron la cantidad y el precio del PDF; revisá sus descuentos "
             "o impuestos antes de enviar a Finnegans."
@@ -407,10 +372,11 @@ PATRON_COMPROBANTE_REPETIDO = re.compile(
 
 def referencia_comprobante_repetido(
     mensaje: str | None, folio: int, tipo_sii: str,
+    subtipo_codigo: str | None = None,
 ) -> str | None:
     """Reconoce solo el duplicado del mismo folio y subtipo informado por Finnegans."""
     coincidencia = PATRON_COMPROBANTE_REPETIDO.search(mensaje or "")
-    subtipo_esperado = SUBTIPO_POR_TIPO_SII.get(tipo_sii)
+    subtipo_esperado = subtipo_codigo or SUBTIPO_POR_TIPO_SII.get(tipo_sii)
     if not coincidencia or not subtipo_esperado:
         return None
     if int(coincidencia.group("folio")) != folio:
@@ -651,14 +617,15 @@ class FinnegansClient:
                          centros_por_indice: dict[int, list[dict]] | None = None,
                          descuento_global: float | list[dict] | None = None,
                          productos_con_centro_requerido: set[str] | None = None,
-                         workflow_codigo: str | None = None) -> dict:
+                         workflow_codigo: str | None = None,
+                         subtipo_codigo: str | None = None) -> dict:
         """Traduce un Documento nuestro al OperacionVO de `POST /facturaCompra`.
 
         La forma está calcada de un documento real de la instancia, que corrigió varias
         suposiciones que había hecho leyendo solo la documentación:
 
-        - **`Conceptos` es el desglose impositivo, no las líneas de gasto.** Lleva el IVA
-          y la base gravada (`COMPRA_IVA_19`), no una línea por ítem.
+        - `Conceptos` no se incluye. El IVA se usa solo para conciliar el total
+          antes de construir el JSON definitivo.
         - **Las líneas van en `Productos`**, con un código del maestro de productos.
         - `MonedaCodigo` es `PES`: la instancia usa ese código para la moneda local
           aunque el catálogo también tenga `CLP`.
@@ -674,10 +641,9 @@ class FinnegansClient:
 
         No manda nada: sirve para revisar qué se enviaría antes de escribir en el ERP.
         """
-        # Las distribuciones guardadas por ítem se conservan para cuando termine el
-        # período de pruebas, pero hoy no deben alterar la imputación uniforme a 5.
-        centros_por_indice = None
-        subtipo = SUBTIPO_POR_TIPO_SII.get(documento.tipo)
+        # Las distribuciones guardadas se conservan, pero el JSON actual no envía
+        # códigos de dimensión: dependen de la configuración real de cada empresa.
+        subtipo = (subtipo_codigo or "").strip() or SUBTIPO_POR_TIPO_SII.get(documento.tipo)
         if not subtipo:
             raise FinnegansMapeoError(
                 f"No hay subtipo de transacción definido para el tipo de documento "
@@ -727,23 +693,7 @@ class FinnegansClient:
             "ComprobanteTipoImpositivoCodigo": None,
             "CAE": "",
             "CAEFechaVto": None,
-            "Productos": self._productos(
-                documento, neto, iva, exento, codigos_por_indice, centros_por_indice
-            ),
-            "Conceptos": [
-                {
-                    "ConceptoCodigo": settings.finnegans_concepto_iva,
-                    "ImporteEditable": True,
-                    "ConceptoImporte": iva,
-                    "ConceptoImporteGravado": neto,
-                },
-                {
-                    "ConceptoCodigo": settings.finnegans_concepto_exento,
-                    "ImporteEditable": True,
-                    "ConceptoImporte": 0,
-                    "ConceptoImporteGravado": exento,
-                },
-            ],
+            "Productos": self._productos(documento, neto, iva, exento, codigos_por_indice),
             "Retenciones": [],
             "Cotizaciones": [{"MonedaCodigo": settings.finnegans_moneda, "Cotizacion": 1}],
             "ImporteTotalControl": documento.total,
@@ -755,46 +705,14 @@ class FinnegansClient:
             payload["CHL_FolioRef"] = str(documento.folio_doc_ref)
             payload["CHL_FechaRef"] = fecha
         _agregar_lineas_de_ajuste(documento, payload, descuento_global)
-        # La distribución vigente aplica también a descuentos, IE y ajustes.
-        centro_prueba = _dimension_centro_costo([
-            {"codigo": CENTRO_COSTO_PRUEBA, "porcentaje": 100},
-        ])[0]
+        # Finnegans recibirá la clave en cada línea, sin asignaciones fijas.
         for linea in payload["Productos"]:
-            otras_dimensiones = [
-                dimension for dimension in linea.get("DimensionDistribucion", [])
-                if dimension.get("dimensionCodigo") != "DIMCTC"
-            ]
-            linea["DimensionDistribucion"] = otras_dimensiones + [deepcopy(centro_prueba)]
-        # El IE va en una línea exenta; el concepto exento debe reflejar la misma
-        # base para que Finnegans no recalcule una clasificación inconsistente.
-        base_exenta = sum(
-            _importe(linea["ImporteExento"]) for linea in payload["Productos"]
-        )
-        payload["Conceptos"][1]["ConceptoImporteGravado"] = (
-            int(base_exenta) if base_exenta == base_exenta.to_integral_value()
-            else float(base_exenta)
-        )
+            linea["DimensionDistribucion"] = []
         _validar_total_control(documento, payload)
-        con_bien_uso = {
-            linea["ProductoCodigo"] for linea in payload["Productos"]
-            if self.requiere_bien_uso(linea["ProductoCodigo"])
-        }
-        bien_uso_prueba = {
-            "dimensionCodigo": "DIMBU", "distribucionCodigo": "",
-            "tipoCalculo": "2",
-            "distribucionItems": [{"codigo": BIEN_USO_PRUEBA, "porcentaje": 100}],
-        }
-        for linea in payload["Productos"]:
-            if linea["ProductoCodigo"] in con_bien_uso:
-                linea["DimensionDistribucion"] = [
-                    dimension for dimension in linea["DimensionDistribucion"]
-                    if dimension.get("dimensionCodigo") != "DIMBU"
-                ] + [deepcopy(bien_uso_prueba)]
         return payload
 
     def _productos(self, documento: Documento, neto: float, iva: float, exento: float,
-                   codigos_por_indice: dict[int, str] | None = None,
-                   centros_por_indice: dict[int, list[dict]] | None = None) -> list[dict]:
+                   codigos_por_indice: dict[int, str] | None = None) -> list[dict]:
         """Líneas del comprobante, una por ítem leído del PDF del SII.
 
         Todas van contra el mismo producto genérico: los ítems del SII son texto libre
@@ -826,10 +744,6 @@ class FinnegansClient:
                 "ImporteExento": exento,
                 "Descripcion": f"{documento.tipo_nombre} {documento.folio}"[:200],
             }
-            if centros_por_indice and centros_por_indice.get(0):
-                producto["DimensionDistribucion"] = _dimension_centro_costo(
-                    centros_por_indice[0]
-                )
             return [producto]
         productos = []
         for indice, item in enumerate(items):
@@ -856,10 +770,6 @@ class FinnegansClient:
                 "ImporteExento": importe_exento,
                 "Descripcion": (item.get("desc") or "")[:200],
             }
-            if centros_por_indice and centros_por_indice.get(indice):
-                producto["DimensionDistribucion"] = _dimension_centro_costo(
-                    centros_por_indice[indice]
-                )
             productos.append(producto)
         return productos
 
@@ -871,7 +781,8 @@ class FinnegansClient:
                       descuento_global: float | list[dict] | None = None,
                       productos_con_centro_requerido: set[str] | None = None,
                       empresa_codigo: str | None = None,
-                      workflow_codigo: str | None = None) -> FinnegansSendResult:
+                      workflow_codigo: str | None = None,
+                      subtipo_codigo: str | None = None) -> FinnegansSendResult:
         """Registra el documento en Finnegans como factura de compra.
 
         **Escribe en el ERP productivo.** Antes de llamarlo conviene revisar el resultado
@@ -884,6 +795,7 @@ class FinnegansClient:
                 descuento_global=descuento_global,
                 productos_con_centro_requerido=productos_con_centro_requerido,
                 empresa_codigo=empresa_codigo, workflow_codigo=workflow_codigo,
+                subtipo_codigo=subtipo_codigo,
             )
         except (FinnegansMapeoError, FinnegansConfigError) as exc:
             return FinnegansSendResult(ok=False, finnegans_id=None, error_detalle=str(exc))

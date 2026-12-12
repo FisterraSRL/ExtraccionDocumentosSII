@@ -35,6 +35,7 @@ def test_duplicado_exige_folio_y_subtipo_correctos():
     assert referencia_comprobante_repetido(AVISO_REPETIDO, 101416, "33") is None
     assert referencia_comprobante_repetido(AVISO_REPETIDO, 101415, "61") is None
     assert referencia_comprobante_repetido("HTTP 500: otro error", 101415, "33") is None
+    assert referencia_comprobante_repetido(AVISO_REPETIDO, 101415, "61", "FC") == "FC - 46773"
 
 
 def test_envio_duplicado_se_marca_externo_y_reenvio_guarda_origen():

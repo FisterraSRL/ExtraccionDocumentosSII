@@ -91,6 +91,20 @@ async function cargarCatalogos(perfil,caja,asignado){
     catalogosSii[perfil]=resultados[0];catalogos[perfil]=resultados[1];
     pintarOpciones(sii,resultados[0].empresas,"rut",asignado?asignado.empresas_sii||[]:[]);
     pintarOpciones(finnegans,resultados[1],"codigo",asignado?asignado.empresas||[]:[]);
+    caja.querySelectorAll('.catalogo-alterno').forEach(function(nodo){nodo.remove()});
+    var alternativas=resultados[0].empresas.filter(function(empresa){return empresa.otra_base_finnegans});
+    await Promise.all(alternativas.map(async function(empresa){
+      var ruta='/api/administracion/certificados/'+encodeURIComponent(perfil)+'/empresas?empresa_rut='+encodeURIComponent(empresa.rut);
+      var sucursales=await api(ruta);
+      var grupo=document.createElement('div');grupo.className='catalogo catalogo-finnegans catalogo-alterno';grupo.dataset.rut=empresa.rut;
+      var titulo=document.createElement('h3');titulo.textContent='Finnegans · '+empresa.nombre;
+      var ayuda=document.createElement('small');ayuda.textContent='Destinos de la base particular de esta empresa SII';
+      var buscador=document.createElement('input');buscador.type='search';buscador.className='buscar-lista';buscador.placeholder='Buscar sucursal o código';
+      var opciones=document.createElement('div');opciones.className='companies empresas-finnegans-alterna';
+      grupo.append(titulo,ayuda,buscador,opciones);caja.querySelector('.catalogos-grid').appendChild(grupo);
+      pintarOpciones(opciones,sucursales,'codigo',asignado?.empresas_por_empresa_sii?.[empresa.rut]||[]);
+      buscador.addEventListener('input',function(){opciones.querySelectorAll('.check').forEach(function(opcion){opcion.hidden=!coincide(opcion.textContent,buscador.value)})});
+    }));
     if(!resultados[0].empresas.length)sii.textContent=resultados[0].consultado?"El certificado no tiene empresas SII disponibles.":"Primero consultá las empresas de este certificado desde Configuración o la bandeja.";
     if(!resultados[1].length)finnegans.textContent="No hay sucursales Finnegans disponibles.";
     caja.dataset.catalogosListos="1";
@@ -161,7 +175,12 @@ $("form").addEventListener("submit",async function(event){
       if(!caja.querySelector(".perfil-check").checked)return;
       permisos.push({perfil_id:caja.dataset.perfil,
         empresas_sii:Array.from(caja.querySelectorAll(".empresas-sii input:checked")).map(function(c){return c.value}),
-        empresas:Array.from(caja.querySelectorAll(".empresas-finnegans input:checked")).map(function(c){return c.value})});
+        empresas:Array.from(caja.querySelectorAll(".empresas-finnegans input:checked")).map(function(c){return c.value}),
+        empresas_por_empresa_sii:Object.fromEntries(Array.from(caja.querySelectorAll('.catalogo-alterno')).filter(function(grupo){
+          return !!caja.querySelector('.empresas-sii input[value="'+CSS.escape(grupo.dataset.rut)+'"]:checked')
+        }).map(function(grupo){
+          return [grupo.dataset.rut,Array.from(grupo.querySelectorAll('input:checked')).map(function(c){return c.value})]
+        }))});
     });
   }
   var datos={email:$("email").value,password:$("password").value||null,rol:$("rol").value,activo:$("activo").checked,certificados:permisos};

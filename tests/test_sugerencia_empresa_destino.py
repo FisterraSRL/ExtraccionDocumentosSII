@@ -98,7 +98,8 @@ def test_sugerencia_por_rut_codigo_y_descripcion_sin_pisar_eleccion_manual():
           };
         }""")
         origen.select_option("11111111-1")
-        assert destino.input_value() == "ERP-NOMBRE"
+        pagina.wait_for_function("document.querySelector('#empresaDestino').value !== 'ERP-NOMBRE'")
+        pagina.wait_for_function("!document.querySelector('#empresaDestino').disabled")
         destino.select_option("DEMODELNORTE")
         pagina.wait_for_function("window.sugerenciaRespondida")
         assert destino.input_value() == "DEMODELNORTE"

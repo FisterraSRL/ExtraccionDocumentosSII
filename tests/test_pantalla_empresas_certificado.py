@@ -36,7 +36,8 @@ def test_usar_certificado_actualiza_empresas_de_la_bandeja():
             datos = {"nombre": "Perfil B", "rut": "11111111-1", "certificado_configurado": True}
         elif path == "/api/empresas":
             rut = "11111111-1" if actualizado else "00000000-0"
-            datos = [{"rut": rut, "nombre_mostrado": "Empresa de prueba", "documentos": 0}]
+            datos = [{"rut": rut, "nombre_mostrado": "Empresa de prueba", "documentos": 0,
+                      "usa_gdexpress": actualizado}]
         elif path == "/api/sesion":
             datos = {"autenticado": True, "configurada": True, "sin_login": True,
                      "administrador": True}
@@ -67,6 +68,8 @@ def test_usar_certificado_actualiza_empresas_de_la_bandeja():
         assert acciones == ["seleccionar", "refrescar"]
         assert pagina.locator('#empresaSelect option[value="00000000-0"]').count() == 0
         assert pagina.locator("#perfilActivo").inner_text() == "SII: Perfil B"
+        pagina.locator("#empresaSelect").select_option("11111111-1")
+        assert pagina.locator("#syncLabel").inner_text() == "Sincronizar con GDExpress"
         navegador.close()
 
 

@@ -50,6 +50,7 @@ from app.models import (
 )
 from app.config import settings
 from app.descuentos import DescuentoNoConciliado, analizar_descuentos, precios_con_iva_incluido
+from app.gdexpress import GDExpressClient, GDExpressError
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +131,9 @@ def listar_documentos(
 def _ruts_empresas_perfil(db: Session) -> list[str] | None:
     """None conserva la lista anterior hasta la primera consulta por perfil."""
     try:
-        perfil = configuracion_sii.perfil_activo_id()
+        principal = usuarios.principal_actual()
+        perfil = (usuarios.exigir_perfil(principal, db) if principal.id is not None
+                  else configuracion_sii.perfil_activo_id())
     except configuracion_sii.ConfiguracionSIIError:
         return [] if usuarios.principal_actual().id is not None else None
     if not perfil:
@@ -173,7 +176,9 @@ def listar_empresas(db: Session = Depends(get_db)):
     ruts_perfil = _ruts_empresas_perfil(db)
     autorizadas = set(ruts_perfil) if ruts_perfil is not None else None
     try:
-        perfil_actual = configuracion_sii.perfil_activo_id()
+        principal = usuarios.principal_actual()
+        perfil_actual = (usuarios.exigir_perfil(principal, db) if principal.id is not None
+                         else configuracion_sii.perfil_activo_id())
     except configuracion_sii.ConfiguracionSIIError:
         perfil_actual = None
     portales_perfil = (
@@ -182,6 +187,13 @@ def listar_empresas(db: Session = Depends(get_db)):
         ).scalars()}
         if autorizadas is not None else {}
     )
+    try:
+        gdexpress_perfil = configuracion_sii.estado_gdexpress(perfil_actual) if perfil_actual else {}
+    except configuracion_sii.ConfiguracionSIIError:
+        gdexpress_perfil = {}
+    finnegans_empresas = (
+        configuracion_sii.estado_finnegans_empresas(perfil_actual) if perfil_actual else {}
+    )
     salida = [
         EmpresaOut(
             rut=e.rut,
@@ -189,6 +201,8 @@ def listar_empresas(db: Session = Depends(get_db)):
             nombre_mostrado=e.nombre_mostrado,
             autorizada=True if autorizadas is not None else e.autorizada,
             en_portal_fe=portales_perfil.get(e.rut) if autorizadas is not None else e.en_portal_fe,
+            usa_gdexpress=gdexpress_perfil.get(e.rut, {}).get("usa_gdexpress", False),
+            usa_otra_base_finnegans=finnegans_empresas.get(e.rut, {}).get("usa_otra_base_finnegans", False),
             ultima_sincronizacion=e.ultima_sincronizacion,
             documentos=conteos.get(e.rut, 0),
             pendientes=pendientes.get(e.rut, 0),
@@ -342,7 +356,7 @@ def asegurar_empresas_perfil(db: Session = Depends(get_db)):
 
 @router.get("/documents/{documento_id}/pdf")
 def ver_pdf(documento_id: int, db: Session = Depends(get_db)):
-    """Devuelve la representación impresa del documento, tal como la genera el SII.
+    """Devuelve el PDF guardado o lo recupera desde SII/GDExpress según su origen.
 
     Se sirve desde la base y no desde el SII: así funciona aunque no haya sesión con el
     SII —que es el caso del despliegue en la nube— y no se le pide el mismo archivo una
@@ -355,7 +369,8 @@ def ver_pdf(documento_id: int, db: Session = Depends(get_db)):
 
     contenido = documento.pdf_contenido
     if contenido is None:
-        contenido = _traer_pdf_del_sii(db, documento)
+        contenido = (_traer_pdf_gdexpress(db, documento) if documento.origen_detalle == "gdexpress"
+                     else _traer_pdf_del_sii(db, documento))
 
     nombre = f"{documento.tipo}-{documento.folio}-{documento.proveedor_rut}.pdf"
     return Response(
@@ -421,6 +436,38 @@ def _traer_pdf_del_sii(db: Session, documento: Documento) -> bytes:
     return contenido
 
 
+def _cliente_gdexpress(perfil: str, rut_empresa: str) -> GDExpressClient:
+    try:
+        clave = configuracion_sii.authkey_gdexpress_para_empresa(perfil, rut_empresa)
+    except configuracion_sii.ConfiguracionSIIError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not clave:
+        raise HTTPException(status_code=409, detail="GDExpress ya no está activado para esta empresa.")
+    try:
+        return GDExpressClient(settings.gdexpress_base_url, clave,
+                               permitir_http=settings.gdexpress_permitir_http)
+    except GDExpressError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _traer_pdf_gdexpress(db: Session, documento: Documento) -> bytes:
+    try:
+        perfil = configuracion_sii.perfil_activo_id()
+    except configuracion_sii.ConfiguracionSIIError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    cliente = _cliente_gdexpress(perfil, documento.empresa_rut)
+    try:
+        contenido = cliente.recuperar_pdf(documento.proveedor_rut, documento.tipo, documento.folio)
+    except GDExpressError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    finally:
+        cliente.close()
+    if settings.guardar_pdf_al_verlo:
+        documento.pdf_contenido = contenido
+        db.commit()
+    return contenido
+
+
 @router.post("/sync", response_model=SyncResult)
 def sincronizar(
     empresa: str | None = None,
@@ -431,7 +478,7 @@ def sincronizar(
     descargar_pdf: bool = False,
     db: Session = Depends(get_db),
 ):
-    """Trae del SII los documentos de compra del RCV y los guarda.
+    """Sincroniza cada empresa desde el SII o GDExpress según su configuración.
 
     Sin parámetros sincroniza los últimos `meses` períodos terminando en el actual —
     el caso normal al apretar "Sincronizar" en el portal. Con `periodo` ("AAAA-MM")
@@ -441,75 +488,106 @@ def sincronizar(
     así que volver a correrla actualiza los montos de un documento ya conocido en vez de
     duplicarlo, y nunca pisa su estado de envío a Finnegans.
 
-    Trae cabeceras, no el detalle de ítems — el portal del SII no lo expone
-    (ver `SIIClient.get_dte_xml()`).
+    Las empresas GDExpress usan sus documentos recibidos, XML y PDF; las demás
+    conservan el flujo RCV + Portal FE del SII.
     """
-    motivo = _sin_navegador()
-    if motivo:
-        raise HTTPException(status_code=501, detail=motivo)
     try:
-        rut, cert_path, password, perfil = configuracion_sii.credenciales_sii_activas()
+        perfil = configuracion_sii.perfil_activo_id()
+        rut = configuracion_sii.detalle(perfil)["rut"]
     except configuracion_sii.ConfiguracionSIIError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     periodos = [periodo] if periodo else _ultimos_periodos(meses)
     objetivos = _empresas_a_sincronizar(db, empresa, rut)
+    gd_objetivos = []
+    sii_objetivos = []
+    for rut_objetivo in objetivos:
+        try:
+            clave = configuracion_sii.authkey_gdexpress_para_empresa(perfil, rut_objetivo)
+        except configuracion_sii.ConfiguracionSIIError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        (gd_objetivos if clave else sii_objetivos).append(rut_objetivo)
+    if sii_objetivos:
+        motivo = _sin_navegador()
+        if motivo:
+            raise HTTPException(status_code=501, detail=motivo)
 
     nuevos = actualizados = 0
-    sii = _sii()
-    client = sii.SIIClient(rut, cert_path, password, perfil=perfil)
+    sii = client = None
     try:
         candado_perfil = limpieza_certificados.tomar_bloqueo(perfil)
     except limpieza_certificados.OperacionPerfilEnCurso as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     try:
-        # Un solo login para todas las empresas y períodos: el SII limita la frecuencia
-        # de autenticaciones (ver AGENTS.md), así que la sesión se reusa a propósito.
-        session = client.abrir_sesion(headless=True)
-        page, context, browser, playwright = session
-        try:
-            for rut_objetivo in objetivos:
-                client.nombre_empresa = None
-                for p in periodos:
-                    for fila in client.get_rcv(p, rut_empresa=rut_objetivo, session=session):
-                        if _guardar_documento(db, fila, rut_objetivo):
-                            nuevos += 1
-                        else:
-                            actualizados += 1
-                _registrar_empresa(db, rut_objetivo, client.nombre_empresa)
-                if con_items:
-                    _completar_items(
-                        db, client, session, rut_objetivo, periodos,
-                        reprocesar=reprocesar_items,
-                        descargar_pdf=descargar_pdf,
-                    )
-                    # El registro es local e idempotente: no provoca más consultas al SII.
-                    from app.equivalencias import aplicar_confirmadas, registrar_documentos
-                    db.flush()
-                    registrar_documentos(db, rut_objetivo)
-                    if perfil:
-                        aplicar_confirmadas(db, perfil, rut_objetivo)
-                # Se confirma empresa por empresa: si el SII falla en la quinta, las
-                # cuatro anteriores ya quedaron guardadas en vez de perderse.
-                db.commit()
-        finally:
-            client.cerrar_sesion(session)
-    except sii.SIIBloqueadoError as exc:
+        for rut_objetivo in gd_objetivos:
+            agregados, conocidos = _sincronizar_gdexpress(
+                db, perfil, rut_objetivo, periodos, con_items, reprocesar_items, descargar_pdf,
+            )
+            nuevos += agregados
+            actualizados += conocidos
+            db.commit()
+
+        if sii_objetivos:
+            try:
+                rut_cert, cert_path, password, perfil_cert = configuracion_sii.credenciales_sii_activas()
+            except configuracion_sii.ConfiguracionSIIError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            if perfil_cert != perfil:
+                raise HTTPException(status_code=409, detail="El certificado activo cambió durante la sincronización.")
+            sii = _sii()
+            client = sii.SIIClient(rut_cert, cert_path, password, perfil=perfil)
+            # Un solo login para las empresas SII: el portal limita la frecuencia.
+            session = client.abrir_sesion(headless=True)
+            try:
+                for rut_objetivo in sii_objetivos:
+                    client.nombre_empresa = None
+                    for p in periodos:
+                        for fila in client.get_rcv(p, rut_empresa=rut_objetivo, session=session):
+                            if _guardar_documento(db, fila, rut_objetivo):
+                                nuevos += 1
+                            else:
+                                actualizados += 1
+                    _registrar_empresa(db, rut_objetivo, client.nombre_empresa)
+                    if con_items:
+                        _completar_items(
+                            db, client, session, rut_objetivo, periodos,
+                            reprocesar=reprocesar_items,
+                            descargar_pdf=descargar_pdf,
+                        )
+                        # El registro es local e idempotente: no provoca más consultas al SII.
+                        from app.equivalencias import aplicar_confirmadas, registrar_documentos
+                        db.flush()
+                        registrar_documentos(db, rut_objetivo)
+                        aplicar_confirmadas(
+                            db, configuracion_sii.contexto_finnegans(perfil, rut_objetivo), rut_objetivo,
+                        )
+                    # Si una empresa falla, las anteriores ya quedaron guardadas.
+                    db.commit()
+            finally:
+                client.cerrar_sesion(session)
+    except HTTPException:
         db.rollback()
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
-    except sii.SIIConnectionError as exc:
+        raise
+    except GDExpressError as exc:
         db.rollback()
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except sii.SIIAuthenticationError as exc:
-        db.rollback()
-        raise HTTPException(status_code=502, detail=f"No se pudo iniciar sesión en el SII: {exc}") from exc
-    except sii.SIIRCVError as exc:
-        db.rollback()
-        raise HTTPException(status_code=502, detail=f"El SII rechazó la consulta: {exc}") from exc
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except NotImplementedError as exc:
         db.rollback()
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     except Exception as exc:
+        if sii is not None:
+            if isinstance(exc, sii.SIIBloqueadoError):
+                db.rollback()
+                raise HTTPException(status_code=429, detail=str(exc)) from exc
+            if isinstance(exc, sii.SIIConnectionError):
+                db.rollback()
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            if isinstance(exc, sii.SIIAuthenticationError):
+                db.rollback()
+                raise HTTPException(status_code=502, detail=f"No se pudo iniciar sesión en el SII: {exc}") from exc
+            if isinstance(exc, sii.SIIRCVError):
+                db.rollback()
+                raise HTTPException(status_code=502, detail=f"El SII rechazó la consulta: {exc}") from exc
         # Cualquier otra cosa (el navegador que se cae, el SII que expira) no debe salir
         # como un 500 opaco: se informa el motivo y se conserva lo ya confirmado.
         db.rollback()
@@ -522,7 +600,8 @@ def sincronizar(
         ) from exc
     finally:
         try:
-            client.close()
+            if client is not None:
+                client.close()
         finally:
             candado_perfil.release()
 
@@ -570,6 +649,115 @@ def _empresas_a_sincronizar(db: Session, empresa: str | None, rut_certificado: s
 def _nombre_de(db: Session, rut: str) -> str:
     empresa = db.get(Empresa, rut)
     return empresa.nombre_mostrado if empresa else rut
+
+
+def _rango_gdexpress(periodos: list[str]) -> tuple[date, date]:
+    """GDExpress filtra por fecha de recepción; el RCV agrupa por período."""
+    inicios = []
+    finales = []
+    for periodo in periodos:
+        try:
+            inicio = date.fromisoformat(f"{periodo}-01")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="El período debe tener formato AAAA-MM.") from exc
+        anho, mes = inicio.year, inicio.month
+        siguiente = date(anho + (mes == 12), mes % 12 + 1, 1)
+        inicios.append(inicio)
+        finales.append(date.fromordinal(siguiente.toordinal() - 1))
+    return min(inicios), max(finales)
+
+
+def _guardar_descuentos_globales(db: Session, documento: Documento,
+                                 lineas: list[dict], total: float | None = None) -> None:
+    importe = total if total is not None else sum(linea["importe"] for linea in lineas)
+    registro = db.get(DescuentoGlobalDocumento, documento.id)
+    if importe > 0:
+        if registro is None:
+            db.add(DescuentoGlobalDocumento(documento_id=documento.id, importe=importe))
+        else:
+            registro.importe = importe
+    elif registro is not None:
+        db.delete(registro)
+    anteriores = {
+        linea.indice: linea for linea in db.scalars(select(DescuentoGlobalLinea).where(
+            DescuentoGlobalLinea.documento_id == documento.id,
+        ))
+    }
+    for indice, origen in enumerate(lineas):
+        linea = anteriores.pop(indice, None)
+        if linea is None:
+            linea = DescuentoGlobalLinea(documento_id=documento.id, indice=indice)
+            db.add(linea)
+        linea.importe = origen["importe"]
+    for sobrante in anteriores.values():
+        db.delete(sobrante)
+
+
+def _sincronizar_gdexpress(db: Session, perfil: str, rut_empresa: str,
+                           periodos: list[str], con_items: bool,
+                           reprocesar: bool, descargar_pdf: bool) -> tuple[int, int]:
+    cliente = _cliente_gdexpress(perfil, rut_empresa)
+    nuevos = actualizados = 0
+    try:
+        desde, hasta = _rango_gdexpress(periodos)
+        for resumen in cliente.buscar_recibidos(rut_empresa, desde, hasta):
+            existente = db.scalar(select(Documento).where(
+                Documento.empresa_rut == rut_empresa,
+                Documento.tipo == resumen["tipo"],
+                Documento.folio == int(resumen["folio"]),
+                Documento.proveedor_rut == resumen["proveedor_rut"],
+            ))
+            if (existente and existente.origen_detalle == "gdexpress" and not reprocesar
+                    and (not con_items or existente.items is not None)
+                    and resumen["total"] is not None and abs(existente.total - resumen["total"]) <= 1):
+                actualizados += 1
+                if ((settings.guardar_pdf_al_sincronizar or descargar_pdf)
+                        and existente.pdf_contenido is None):
+                    existente.pdf_contenido = cliente.recuperar_pdf(
+                        existente.proveedor_rut, existente.tipo, existente.folio,
+                    )
+                continue
+            detalle = cliente.recuperar_detalle(rut_empresa, resumen)
+            fila = detalle["fila"]
+            es_nuevo = _guardar_documento(db, fila, rut_empresa)
+            nuevos += int(es_nuevo)
+            actualizados += int(not es_nuevo)
+            db.flush()
+            documento = db.scalar(select(Documento).where(
+                Documento.empresa_rut == rut_empresa,
+                Documento.tipo == fila["tipo"],
+                Documento.folio == fila["folio"],
+                Documento.proveedor_rut == fila["proveedor_rut"],
+            ))
+            anterior = documento.origen_detalle
+            if anterior != "gdexpress":
+                documento.pdf_codigo = None
+                documento.pdf_contenido = None
+            documento.xml_original = detalle["xml_original"]
+            if con_items and (reprocesar or documento.items is None or anterior != "gdexpress"):
+                documento.items = detalle["items"] or None
+                observaciones = [detalle["observacion"]] if detalle["observacion"] else []
+                if not detalle["items"]:
+                    observaciones.append("El XML de GDExpress no contiene ítems.")
+                elif any(item["cuadra"] is False for item in detalle["items"]):
+                    observaciones.append("Hay ítems cuyo precio por cantidad no coincide con el subtotal del XML.")
+                documento.items_observacion = " ".join(observaciones) or None
+                _guardar_descuentos_globales(db, documento, detalle["descuentos_globales"])
+            if (settings.guardar_pdf_al_sincronizar or descargar_pdf) and documento.pdf_contenido is None:
+                documento.pdf_contenido = cliente.recuperar_pdf(
+                    documento.proveedor_rut, documento.tipo, documento.folio,
+                )
+        _registrar_empresa(db, rut_empresa, None)
+        if con_items:
+            from app.equivalencias import aplicar_confirmadas, registrar_documentos
+            db.flush()
+            registrar_documentos(db, rut_empresa)
+            aplicar_confirmadas(
+                db, configuracion_sii.contexto_finnegans(perfil, rut_empresa), rut_empresa,
+            )
+        return nuevos, actualizados
+    finally:
+        cliente.close()
 
 
 def _completar_items(
@@ -682,6 +870,9 @@ def _completar_items(
                 codigo, documento.folio, documento.proveedor_rut, exc_info=True,
             )
             continue
+        if documento.origen_detalle == "gdexpress":
+            documento.pdf_contenido = None
+            documento.xml_original = None
         documento.pdf_codigo = codigo
         if settings.guardar_pdf_al_sincronizar or descargar_pdf:
             documento.pdf_contenido = pdf
@@ -690,27 +881,7 @@ def _completar_items(
         documento.items = [i.como_dict() for i in detalle.items]
         documento.items_observacion = None if detalle.cuadra else detalle.observacion
         descuento = detalle.totales.get("descuento_global")
-        registro = db.get(DescuentoGlobalDocumento, documento.id)
-        if descuento and descuento > 0:
-            if registro is None:
-                db.add(DescuentoGlobalDocumento(documento_id=documento.id, importe=descuento))
-            else:
-                registro.importe = descuento
-        elif registro is not None:
-            db.delete(registro)
-        lineas_guardadas = {
-            linea.indice: linea for linea in db.execute(select(DescuentoGlobalLinea).where(
-                DescuentoGlobalLinea.documento_id == documento.id,
-            )).scalars()
-        }
-        for indice, origen in enumerate(detalle.descuentos_globales):
-            linea = lineas_guardadas.pop(indice, None)
-            if linea is None:
-                linea = DescuentoGlobalLinea(documento_id=documento.id, indice=indice)
-                db.add(linea)
-            linea.importe = origen["importe"]
-        for sobrante in lineas_guardadas.values():
-            db.delete(sobrante)
+        _guardar_descuentos_globales(db, documento, detalle.descuentos_globales, descuento)
 
 
 def _necesita_items(documento: Documento) -> bool:
@@ -799,14 +970,20 @@ def _guardar_documento(db: Session, fila: dict, empresa_rut: str) -> bool:
     return True
 
 
-def _cliente_finnegans(perfil_esperado: str | None = None) -> FinnegansClient:
+def _cliente_finnegans(perfil_esperado: str | None = None,
+                       empresa_rut: str | None = None) -> FinnegansClient:
     # Import tardío: la API de lectura en serverless no instala cryptography.
     from app import configuracion_sii
 
     try:
-        perfil, client_id, client_secret = configuracion_sii.credenciales_finnegans_activas(
-            perfil_esperado
+        perfil, client_id, client_secret = (
+            configuracion_sii.credenciales_finnegans_para_perfil(perfil_esperado)
+            if perfil_esperado else configuracion_sii.credenciales_finnegans_activas()
         )
+        if empresa_rut:
+            perfil, client_id, client_secret = configuracion_sii.credenciales_finnegans_para_empresa(
+                perfil, empresa_rut
+            )
         return FinnegansClient(perfil, client_id, client_secret)
     except configuracion_sii.PerfilActivoCambiadoError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -916,6 +1093,8 @@ def _descuento_global(db: Session, documento: Documento) -> float | list[dict] |
     if lineas:
         return [{"importe": linea.importe} for linea in lineas]
     registro = db.get(DescuentoGlobalDocumento, documento.id)
+    if documento.origen_detalle == "gdexpress":
+        return registro.importe if registro is not None else None
     if documento.pdf_contenido is None:
         return registro.importe if registro is not None else None
     try:
@@ -937,7 +1116,8 @@ def _descuento_global(db: Session, documento: Documento) -> float | list[dict] |
 
 
 def _enviar(db: Session, documento: Documento, finnegans: FinnegansClient,
-            empresa_codigo: str | None = None, workflow_codigo: str | None = None) -> EnviarResult:
+            empresa_codigo: str | None = None, workflow_codigo: str | None = None,
+            subtipo_codigo: str | None = None) -> EnviarResult:
     """Manda un documento y deja escrito en la base cómo le fue.
 
     Cada documento se confirma por separado: si el quinto de una selección falla, los
@@ -952,6 +1132,7 @@ def _enviar(db: Session, documento: Documento, finnegans: FinnegansClient,
             documento, codigos_por_indice=codigos,
             descuento_global=descuento,
             empresa_codigo=empresa_codigo, workflow_codigo=workflow_codigo,
+            subtipo_codigo=subtipo_codigo,
         )
     except (FinnegansMapeoError, FinnegansAPIError) as exc:
         resultado = FinnegansSendResult(ok=False, finnegans_id=None, error_detalle=str(exc))
@@ -966,7 +1147,7 @@ def _enviar(db: Session, documento: Documento, finnegans: FinnegansClient,
                  documento.tipo, documento.folio, resultado.finnegans_id)
     else:
         referencia = referencia_comprobante_repetido(
-            resultado.error_detalle, documento.folio, documento.tipo,
+            resultado.error_detalle, documento.folio, documento.tipo, subtipo_codigo,
         )
         documento.error_detalle = resultado.error_detalle
         if referencia:
@@ -996,8 +1177,14 @@ def _enviar(db: Session, documento: Documento, finnegans: FinnegansClient,
 
 
 @router.get("/finnegans/parametros-envio")
-def parametros_envio():
-    return {"empresa_codigo": "", "workflow_codigo": settings.finnegans_workflow or ""}
+def parametros_envio(db: Session = Depends(get_db), empresa_rut: str | None = None):
+    principal = usuarios.principal_actual()
+    perfil = usuarios.exigir_perfil(principal, db)
+    if empresa_rut and empresa_rut not in usuarios.ruts_sii_permitidos(principal, db, perfil):
+        raise HTTPException(status_code=403, detail="No tenés acceso a esta empresa del SII.")
+    parametros = (configuracion_sii.parametros_finnegans_para_empresa(perfil, empresa_rut)
+                  if empresa_rut else configuracion_sii.parametros_finnegans_para_perfil(perfil))
+    return {"empresa_codigo": "", **parametros}
 
 
 @router.get("/documents/{documento_id}/finnegans")
@@ -1015,20 +1202,24 @@ def previsualizar_documento(documento_id: int, response: Response,
     _exigir_documento_permitido(db, documento)
     principal = usuarios.principal_actual()
     perfil = usuarios.exigir_perfil(principal, db)
-    destino = usuarios.exigir_empresa(principal, db, perfil, empresa_codigo)
-    finnegans = _cliente_finnegans()
+    destino = usuarios.exigir_empresa(principal, db, perfil, empresa_codigo, documento.empresa_rut)
+    parametros = configuracion_sii.parametros_finnegans_para_empresa(perfil, documento.empresa_rut)
+    if workflow_codigo is not None and workflow_codigo != parametros["workflow_codigo"]:
+        raise HTTPException(status_code=409, detail="Cambió el workflow del certificado. Actualizá la bandeja y revisá la vista previa.")
+    finnegans = _cliente_finnegans(perfil, documento.empresa_rut)
     try:
         codigos = _codigos_seleccionados(db, documento, finnegans.perfil_id)
         descuento = _descuento_global(db, documento)
         payload = finnegans.construir_payload(
             documento, codigos_por_indice=codigos,
             descuento_global=descuento,
-            empresa_codigo=destino, workflow_codigo=workflow_codigo,
+            empresa_codigo=destino, workflow_codigo=parametros["workflow_codigo"],
+            subtipo_codigo=parametros["subtipo_codigo"],
         )
         # El JSON depende de reglas y configuración que pueden cambiar sin que cambie
         # el id del documento. Una copia HTTP anterior no sirve para decidir un envío.
         response.headers["Cache-Control"] = "no-store"
-        response.headers["X-Perfil-Finnegans"] = finnegans.perfil_id
+        response.headers["X-Perfil-Finnegans"] = perfil
         response.headers["X-Ajuste-Importe-Exento"] = str(ajuste_importe_exento(documento, payload))
         return payload
     except (FinnegansMapeoError, FinnegansConfigError) as exc:
@@ -1051,13 +1242,17 @@ def enviar_documento(documento_id: int, db: Session = Depends(get_db),
         raise HTTPException(status_code=400, detail="Este documento ya fue enviado.")
     principal = usuarios.principal_actual()
     perfil = usuarios.exigir_perfil(principal, db)
-    destino = usuarios.exigir_empresa(principal, db, perfil, empresa_codigo)
+    destino = usuarios.exigir_empresa(principal, db, perfil, empresa_codigo, documento.empresa_rut)
+    parametros = configuracion_sii.parametros_finnegans_para_empresa(perfil, documento.empresa_rut)
+    if workflow_codigo is not None and workflow_codigo != parametros["workflow_codigo"]:
+        raise HTTPException(status_code=409, detail="Cambió el workflow del certificado. Actualizá la bandeja antes de enviar.")
     try:
         candado = limpieza_certificados.tomar_bloqueo(perfil)
     except limpieza_certificados.OperacionPerfilEnCurso as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     try:
-        return _enviar(db, documento, _cliente_finnegans(), destino, workflow_codigo)
+        return _enviar(db, documento, _cliente_finnegans(perfil, documento.empresa_rut), destino,
+                       parametros["workflow_codigo"], parametros["subtipo_codigo"])
     finally:
         candado.release()
 
@@ -1126,7 +1321,17 @@ def enviar_seleccion(lote: EnviarLote, db: Session = Depends(get_db)):
     perfil = usuarios.exigir_perfil(principal, db)
     if lote.perfil_esperado != perfil:
         raise HTTPException(status_code=409, detail="Cambió el certificado activo. Revisá la vista previa antes de enviar.")
-    destino = usuarios.exigir_empresa(principal, db, perfil, lote.empresa_codigo)
+    ruts = {documento.empresa_rut for documento in documentos}
+    if len(ruts) != 1:
+        raise HTTPException(status_code=422, detail="Enviá por separado los documentos de cada empresa SII.")
+    empresa_rut = next(iter(ruts))
+    destino = usuarios.exigir_empresa(principal, db, perfil, lote.empresa_codigo, empresa_rut)
+    parametros = configuracion_sii.parametros_finnegans_para_empresa(perfil, empresa_rut)
+    if lote.workflow_codigo is not None and lote.workflow_codigo != parametros["workflow_codigo"]:
+        raise HTTPException(status_code=409, detail="Cambió el workflow del certificado. Actualizá la bandeja antes de enviar.")
+    if (lote.subtipo_codigo_esperado is not None
+            and lote.subtipo_codigo_esperado != parametros["subtipo_codigo"]):
+        raise HTTPException(status_code=409, detail="Cambió el código de tipo de documento del certificado. Actualizá la bandeja antes de enviar.")
     faltan = [i for i in lote.ids if i not in por_id]
     if faltan:
         log.warning("Se pidió enviar documentos inexistentes: %s", faltan)
@@ -1143,7 +1348,13 @@ def enviar_seleccion(lote: EnviarLote, db: Session = Depends(get_db)):
 
 def _enviar_seleccion_bajo_bloqueo(lote: EnviarLote, db: Session,
                                   por_id: dict[int, Documento], destino: str) -> EnvioLoteResult:
-    finnegans = _cliente_finnegans(lote.perfil_esperado)
+    empresa_rut = next(iter(por_id.values())).empresa_rut
+    finnegans = _cliente_finnegans(lote.perfil_esperado, empresa_rut)
+    parametros = configuracion_sii.parametros_finnegans_para_empresa(lote.perfil_esperado, empresa_rut)
+    if (lote.workflow_codigo is not None and lote.workflow_codigo != parametros["workflow_codigo"]
+            or lote.subtipo_codigo_esperado is not None
+            and lote.subtipo_codigo_esperado != parametros["subtipo_codigo"]):
+        raise HTTPException(status_code=409, detail="Cambió la configuración de envío del certificado. Actualizá la bandeja antes de enviar.")
     resultados: list[EnviarResult] = []
     omitidos = 0
     for documento_id in lote.ids:
@@ -1153,7 +1364,8 @@ def _enviar_seleccion_bajo_bloqueo(lote: EnviarLote, db: Session,
         if documento.estado == EstadoDocumento.ENVIADO:
             omitidos += 1
             continue
-        resultados.append(_enviar(db, documento, finnegans, destino, lote.workflow_codigo))
+        resultados.append(_enviar(db, documento, finnegans, destino,
+                                  parametros["workflow_codigo"], parametros["subtipo_codigo"]))
 
     enviados = sum(
         1 for r in resultados if r.estado == EstadoDocumento.ENVIADO

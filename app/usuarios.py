@@ -31,6 +31,7 @@ class PermisoCertificado(BaseModel):
     perfil_id: str
     empresas: list[str] = Field(default_factory=list)
     empresas_sii: list[str] = Field(default_factory=list)
+    empresas_por_empresa_sii: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class DatosUsuario(BaseModel):
@@ -99,16 +100,19 @@ def ruts_sii_permitidos(principal: Principal, db: Session, perfil_id: str) -> li
     return sorted(disponibles & asignadas)
 
 
-def empresas_finnegans(perfil_id: str) -> list[dict]:
+def empresas_finnegans(perfil_id: str, empresa_rut: str | None = None) -> list[dict]:
     try:
-        _, client_id, client_secret = configuracion_sii.credenciales_finnegans_para_perfil(perfil_id)
+        contexto, client_id, client_secret = (
+            configuracion_sii.credenciales_finnegans_para_empresa(perfil_id, empresa_rut)
+            if empresa_rut else configuracion_sii.credenciales_finnegans_para_perfil(perfil_id)
+        )
         firma = hashlib.sha256((client_id + "\0" + client_secret).encode("utf-8")).hexdigest()
-        llave = (perfil_id, firma)
+        llave = (contexto, firma)
         with _cache_lock:
             anterior = _cache_empresas.get(llave)
             if anterior and anterior[0] > time.monotonic():
                 return anterior[1]
-        cliente = FinnegansClient(perfil_id, client_id, client_secret)
+        cliente = FinnegansClient(contexto, client_id, client_secret)
         filas = cliente.catalogo("empresaSucursal")
     except (configuracion_sii.ConfiguracionSIIError, FinnegansAPIError, FinnegansConfigError) as exc:
         raise HTTPException(status_code=503, detail="No se pudieron consultar las empresas de Finnegans para este certificado.") from exc
@@ -131,17 +135,21 @@ def empresas_finnegans(perfil_id: str) -> list[dict]:
     return empresas
 
 
-def empresas_permitidas(principal: Principal, db: Session, perfil_id: str) -> list[dict]:
+def empresas_permitidas(principal: Principal, db: Session, perfil_id: str,
+                        empresa_rut: str | None = None) -> list[dict]:
     exigir_perfil(principal, db, perfil_id)
+    if empresa_rut and empresa_rut not in ruts_sii_permitidos(principal, db, perfil_id):
+        raise HTTPException(status_code=403, detail="No tenés acceso a esta empresa del SII.")
+    contexto = configuracion_sii.contexto_finnegans(perfil_id, empresa_rut) if empresa_rut else perfil_id
     if principal.administrador:
-        return empresas_finnegans(perfil_id)
+        return empresas_finnegans(perfil_id, empresa_rut)
     codigos = set(db.scalars(select(UsuarioEmpresaFinnegans.empresa_codigo).where(
         UsuarioEmpresaFinnegans.usuario_id == principal.id,
-        UsuarioEmpresaFinnegans.perfil_id == perfil_id,
+        UsuarioEmpresaFinnegans.perfil_id == contexto,
     )))
     if not codigos:
         return []
-    empresas = empresas_finnegans(perfil_id)
+    empresas = empresas_finnegans(perfil_id, empresa_rut)
     return [empresa for empresa in empresas if empresa["codigo"] in codigos]
 
 
@@ -150,7 +158,7 @@ def sugerir_empresa_finnegans(principal: Principal, db: Session, perfil_id: str,
     """Sugiere una sucursal permitida cuyo RUT coincide con la empresa del SII."""
     if empresa_rut not in ruts_sii_permitidos(principal, db, perfil_id):
         raise HTTPException(status_code=403, detail="No tenés acceso a esta empresa del SII.")
-    permitidas = empresas_permitidas(principal, db, perfil_id)
+    permitidas = empresas_permitidas(principal, db, perfil_id, empresa_rut)
     codigos = {empresa["codigo"] for empresa in permitidas}
     rut_normalizado = re.sub(r"[^0-9kK]", "", empresa_rut).upper()
     directas = [empresa["codigo"] for empresa in permitidas
@@ -160,8 +168,8 @@ def sugerir_empresa_finnegans(principal: Principal, db: Session, perfil_id: str,
     if len(directas) > 1:
         return ""
     try:
-        _, client_id, client_secret = configuracion_sii.credenciales_finnegans_para_perfil(perfil_id)
-        codigo = FinnegansClient(perfil_id, client_id, client_secret).empresa_para_rut(empresa_rut)
+        contexto, client_id, client_secret = configuracion_sii.credenciales_finnegans_para_empresa(perfil_id, empresa_rut)
+        codigo = FinnegansClient(contexto, client_id, client_secret).empresa_para_rut(empresa_rut)
     except FinnegansMapeoError:
         return ""
     except (configuracion_sii.ConfiguracionSIIError, FinnegansAPIError, FinnegansConfigError) as exc:
@@ -169,10 +177,11 @@ def sugerir_empresa_finnegans(principal: Principal, db: Session, perfil_id: str,
     return codigo if codigo in codigos else ""
 
 
-def exigir_empresa(principal: Principal, db: Session, perfil_id: str, codigo: str | None) -> str:
+def exigir_empresa(principal: Principal, db: Session, perfil_id: str, codigo: str | None,
+                   empresa_rut: str | None = None) -> str:
     if not codigo:
         raise HTTPException(status_code=422, detail="Seleccioná una empresa destino de Finnegans.")
-    if codigo not in {e["codigo"] for e in empresas_permitidas(principal, db, perfil_id)}:
+    if codigo not in {e["codigo"] for e in empresas_permitidas(principal, db, perfil_id, empresa_rut)}:
         raise HTTPException(status_code=403, detail="La empresa destino no está permitida para este certificado.")
     return codigo
 
@@ -190,6 +199,12 @@ def _usuario_out(usuario: Usuario, db: Session) -> dict:
         "certificados": [
             {"perfil_id": permiso.perfil_id,
              "empresas": sorted(e.empresa_codigo for e in empresas if e.perfil_id == permiso.perfil_id),
+             "empresas_por_empresa_sii": {
+                 rut: sorted(e.empresa_codigo for e in empresas
+                             if e.perfil_id == configuracion_sii.contexto_finnegans(permiso.perfil_id, rut))
+                 for rut, estado in configuracion_sii.estado_finnegans_empresas(permiso.perfil_id).items()
+                 if estado["usa_otra_base_finnegans"]
+             },
              "empresas_sii": ruts_sii_permitidos(
                  Principal(usuario.id, usuario.email, usuario.rol, permiso.perfil_id), db, permiso.perfil_id,
              )}
@@ -241,6 +256,18 @@ def _guardar_permisos(db: Session, usuario: Usuario, permisos: list[PermisoCerti
             db.add(UsuarioEmpresaFinnegans(
                 usuario_id=usuario.id, perfil_id=permiso.perfil_id, empresa_codigo=codigo,
             ))
+        for rut, lista in permiso.empresas_por_empresa_sii.items():
+            if rut not in ruts or configuracion_sii.contexto_finnegans(permiso.perfil_id, rut) == permiso.perfil_id:
+                raise HTTPException(status_code=422, detail="La empresa SII no tiene otra base Finnegans activa.")
+            elegidos = set(lista)
+            validos = {e["codigo"] for e in empresas_finnegans(permiso.perfil_id, rut)} if elegidos else set()
+            if len(elegidos) != len(lista) or not elegidos.issubset(validos):
+                raise HTTPException(status_code=422, detail="Una sucursal no pertenece a la base Finnegans de esa empresa SII.")
+            contexto = configuracion_sii.contexto_finnegans(permiso.perfil_id, rut)
+            for codigo in elegidos:
+                db.add(UsuarioEmpresaFinnegans(
+                    usuario_id=usuario.id, perfil_id=contexto, empresa_codigo=codigo,
+                ))
     if usuario.perfil_activo not in {p.perfil_id for p in permisos}:
         usuario.perfil_activo = permisos[0].perfil_id if permisos else None
 
@@ -276,9 +303,9 @@ def seleccionar_certificado(datos: SeleccionPerfil, principal: Principal = Depen
 
 @router.get("/finnegans/empresas-permitidas", dependencies=[Depends(auth.requiere_sesion)])
 def listar_empresas_permitidas(principal: Principal = Depends(auth.requiere_sesion),
-                              db: Session = Depends(get_db)):
+                              db: Session = Depends(get_db), empresa_rut: str | None = None):
     perfil = exigir_perfil(principal, db)
-    return {"perfil": perfil, "empresas": empresas_permitidas(principal, db, perfil)}
+    return {"perfil": perfil, "empresas": empresas_permitidas(principal, db, perfil, empresa_rut)}
 
 
 @router.get("/finnegans/sugerencia-empresa", dependencies=[Depends(auth.requiere_sesion)])
@@ -295,10 +322,13 @@ def listar_usuarios(db: Session = Depends(get_db)):
 
 @router.get("/administracion/certificados/{perfil_id}/empresas",
             dependencies=[Depends(auth.requiere_administrador_gestion)])
-def catalogo_empresas(perfil_id: str):
+def catalogo_empresas(perfil_id: str, empresa_rut: str | None = None,
+                      db: Session = Depends(get_db)):
     if perfil_id not in {p["id"] for p in configuracion_sii.estado()["perfiles"]}:
         raise HTTPException(status_code=404, detail="El certificado no existe.")
-    return empresas_finnegans(perfil_id)
+    if empresa_rut and db.get(EmpresaPerfil, (perfil_id, empresa_rut)) is None:
+        raise HTTPException(status_code=404, detail="La empresa SII no pertenece al certificado.")
+    return empresas_finnegans(perfil_id, empresa_rut)
 
 
 @router.get("/administracion/certificados/{perfil_id}/empresas-sii",
@@ -308,7 +338,8 @@ def catalogo_empresas_sii(perfil_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="El certificado no existe.")
     return {
         "consultado": db.get(EmpresasPerfilEstado, perfil_id) is not None,
-        "empresas": empresas_sii_del_perfil(db, perfil_id),
+        "empresas": [{**empresa, "otra_base_finnegans": configuracion_sii.contexto_finnegans(perfil_id, empresa["rut"]) != perfil_id}
+                     for empresa in empresas_sii_del_perfil(db, perfil_id)],
     }
 
 

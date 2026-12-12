@@ -4,8 +4,9 @@
 :root{font-family:Montserrat,Segoe UI,Arial,sans-serif;color:#0a2f43;background:#eef1f3}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1050px;margin:34px auto;padding:0 20px}.tag{color:#f52125;font-weight:700;text-transform:uppercase;font-size:.78rem}h1{margin:.35rem 0 .5rem}p{line-height:1.5}.layout{display:grid;grid-template-columns:300px 1fr;gap:20px}.card{background:#fff;padding:24px;border-radius:15px;box-shadow:0 8px 28px #0a2f4320}.lista{display:flex;flex-direction:column;gap:8px}.perfil{border:1px solid #c8d4db;background:#f5f7f8;border-radius:9px;padding:12px;text-align:left;color:#0a2f43;cursor:pointer;font:inherit}.perfil.activo{border-color:#f52125;background:#fff1f1}.perfil strong,.perfil small{display:block}.perfil small{margin-top:4px;color:#627888}.nuevo,.btn{border:0;border-radius:9px;padding:12px;font:inherit;font-weight:700;cursor:pointer}.nuevo{width:100%;margin-bottom:14px;background:#0a2f43;color:#fff}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.campo{display:flex;flex-direction:column;margin:0 0 15px;font-weight:700}.full{grid-column:1/-1}.campo input{margin-top:6px;padding:11px;border:1px solid #a8b4c4;border-radius:8px;font:inherit}.ayuda{font-size:.78rem;color:#627888;font-weight:400;margin-top:5px}.acciones{display:flex;gap:10px;flex-wrap:wrap}.primario{background:#f52125;color:#fff}.secundario{background:#e7eef2;color:#0a2f43}.estado,.mensaje{padding:11px 13px;border-radius:8px;background:#e7eef2}.error{background:#fbe1e1;color:#9c3032}.ok{background:#e1f2e8;color:#156544}.secreto{display:flex;gap:7px}.secreto input{flex:1}.mostrar{margin-top:6px;padding:0 10px;border:1px solid #a8b4c4;background:#fff;border-radius:8px;color:#0a2f43;cursor:pointer}.volver{display:inline-block;margin-top:20px;color:#0a2f43;font-weight:700}@media(max-width:760px){.layout,.form-grid{grid-template-columns:1fr}.full{grid-column:auto}}
 .perfil.activo{border-color:#c8d4db;background:#f5f7f8}.perfil.seleccionado{border:2px solid #f52125;background:#fff1f1;box-shadow:0 0 0 2px #f5212520}.uso{display:inline-block;margin-top:7px;padding:2px 7px;border-radius:20px;background:#dcebe6;color:#156544;font-size:.72rem;font-weight:700}.vencido{display:block;margin-top:6px;color:#9c3032;font-size:.78rem;font-weight:700}.btn:disabled{opacity:.55;cursor:not-allowed}.peligro{background:#fbe1e1;color:#9c3032;margin-left:auto}
 .buscar-lista{width:100%;padding:10px 11px;margin:0 0 10px;border:1px solid #a8b4c4;border-radius:8px;font:inherit;color:#0a2f43}
+.cabecera-pagina{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:22px}.cabecera-pagina p{margin-bottom:0}.volver{flex:none;margin-top:4px;color:#0a2f43;font-weight:700;white-space:nowrap}.gd-panel{margin-top:20px}.gd-cabecera{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap}.gd-cabecera h2{margin:0}.gd-buscar{max-width:310px}.gd-marco{display:block;width:100%;height:min(56vh,560px);min-height:260px;border:1px solid #d3dde3;border-radius:11px;background:#fbfcfd}@media(max-width:760px){.cabecera-pagina{flex-direction:column}.volver{margin-top:0}.gd-buscar{max-width:none}.gd-marco{height:52vh}}
 </style>
-<main class="wrap"><p class="tag">Configuración local</p><h1>Administración de certificados digitales</h1><p>Consultá y administrá los certificados usados para ingresar al SII. Cada perfil conserva su sesión por separado.</p>
+<main class="wrap"><header class="cabecera-pagina"><div><p class="tag">Configuración local</p><h1>Administración de certificados digitales</h1><p>Consultá y administrá los certificados usados para ingresar al SII. Cada perfil conserva su sesión por separado.</p></div><a class="volver" href="/">← Volver a la bandeja</a></header>
 <div class="layout"><aside class="card"><button class="nuevo" id="nuevo">+ Nuevo certificado</button><h2>Certificados existentes</h2><input class="buscar-lista" id="buscarCertificados" type="search" placeholder="Buscar certificado o RUT" aria-label="Buscar certificados"><div class="lista" id="lista"><p class="estado">Cargando certificados…</p></div></aside>
 <section class="card"><h2 id="titulo">Seleccioná un certificado</h2><p class="estado" id="estado">Elegí un certificado de la lista o creá uno nuevo.</p><form id="form" hidden><div class="form-grid">
 <label class="campo">Nombre del perfil<input id="nombre" required></label><label class="campo">RUT del titular<input id="rut" required placeholder="12345678-9"></label>
@@ -13,7 +14,10 @@
 <label class="campo">Contraseña del certificado<div class="secreto"><input id="password" type="password" autocomplete="new-password"><button class="mostrar" id="mostrarPassword" type="button">Mostrar</button></div><span class="ayuda">Dejá vacío para conservar la contraseña actual.</span></label>
 <label class="campo">Client_ID<div class="secreto"><input id="clientId" type="password" autocomplete="off"><button class="mostrar" id="mostrarClientId" type="button">Mostrar</button></div><span class="ayuda">Dejá vacío para conservar el valor actual.</span></label>
 <label class="campo">Client_Secret<div class="secreto"><input id="clientSecret" type="password" autocomplete="new-password"><button class="mostrar" id="mostrarClientSecret" type="button">Mostrar</button></div><span class="ayuda" id="secretAyuda"></span></label>
-</div><div class="acciones"><button class="btn primario" id="guardar">Guardar cambios</button><button class="btn secundario" id="activar" type="button">Usar este certificado</button><button class="btn peligro" id="eliminar" type="button" hidden>Eliminar certificado y facturas</button></div></form><p id="mensaje" class="mensaje" hidden></p></section></div><a class="volver" href="/">← Volver a la bandeja</a></main>
+<label class="campo">Código tipo documento predeterminado<input id="subtipoDefecto" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Ej.: FC"><span class="ayuda">Un código cargado se aplica a todos los documentos de este certificado. Vacío conserva el código según el tipo SII.</span></label>
+<label class="campo">Workflow predeterminado<input id="workflowDefecto" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Ej.: CENTRALIZA"><span class="ayuda">Si queda vacío, se usa el workflow general. Un código cargado se aplica a todos los documentos de este certificado.</span></label>
+</div><div class="acciones"><button class="btn primario" id="guardar">Guardar cambios</button><button class="btn secundario" id="activar" type="button">Usar este certificado</button><button class="btn peligro" id="eliminar" type="button" hidden>Eliminar certificado y facturas</button></div></form><p id="mensaje" class="mensaje" hidden></p></section></div>
+<section class="card gd-panel" id="gdPanel" hidden><div class="gd-cabecera"><div><h2>Empresas del certificado</h2><p>Marcá las empresas que buscarán folios, ítems y PDF en GDExpress al sincronizar.</p></div><input class="buscar-lista gd-buscar" id="buscarEmpresasGD" type="search" placeholder="Buscar empresa o RUT" aria-label="Buscar empresa del certificado"></div><p class="mensaje error" id="gdTransporte" hidden>La conexión actual con GDExpress usa HTTP: la AuthKey viaja sin cifrar. Solicitá una URL HTTPS al proveedor.</p><p class="estado" id="gdEstado">Cargando empresas…</p><iframe class="gd-marco" id="gdFrame" src="/configuracion/empresas" title="Empresas asociadas al certificado"></iframe></section></main>
 <script>
 const $=id=>document.getElementById(id);let actual=null,nuevo=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -52,6 +56,156 @@ function filtrarCertificados(){
 }
 $('buscarCertificados').oninput=filtrarCertificados;
 async function refrescar(){const d=await api('/api/configuracion/sii');lista(d);return d}
+let ocultarClavesGD=[];
+function listaEmpresasGD(){return $('gdFrame').contentDocument?.getElementById('gdLista')}
+async function esperarListaEmpresasGD(){
+  if(listaEmpresasGD())return listaEmpresasGD();
+  await new Promise(resolve=>$('gdFrame').addEventListener('load',resolve,{once:true}));
+  const lista=listaEmpresasGD();
+  if(!lista)throw Error('No se pudo cargar la lista de empresas del certificado.');
+  return lista;
+}
+function limpiarEmpresasGD(){
+  ocultarClavesGD.forEach(ocultar=>ocultar());ocultarClavesGD=[];
+  $('gdPanel').hidden=true;listaEmpresasGD()?.replaceChildren();$('buscarEmpresasGD').value='';
+}
+function filtrarEmpresasGD(){
+  const q=$('buscarEmpresasGD').value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+  listaEmpresasGD()?.querySelectorAll('.gd-fila').forEach(fila=>{fila.hidden=!fila.dataset.busqueda.includes(q)});
+}
+$('buscarEmpresasGD').oninput=filtrarEmpresasGD;
+function filaEmpresaGD(empresa,perfil){
+  const fila=$('gdFrame').contentDocument.createElement('div');fila.className='gd-fila';
+  fila.dataset.busqueda=(empresa.nombre+' '+empresa.rut).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  fila.innerHTML='<div class="gd-identidad"><strong>'+esc(empresa.nombre)+'</strong><small>'+esc(empresa.rut)+
+    (empresa.en_portal_fe?' · Portal FE disponible':' · Sin detalle en Portal FE')+'</small></div>'+
+    '<div class="origenes"><label class="gd-tilde"><input type="checkbox" class="gd-check"> Usa GDExpress</label><label class="gd-tilde"><input type="checkbox" class="fin-check"> Usa otra base Finnegans</label></div>'+
+    '<div class="gd-auth" hidden><label>AuthKey<div class="secreto"><input type="password" autocomplete="new-password" class="gd-clave" placeholder="********"><button type="button" class="mostrar gd-mostrar">Mostrar</button></div></label><button type="button" class="btn secundario gd-guardar">Guardar</button></div>'+
+    '<button type="button" class="btn secundario gd-guardar gd-guardar-apagado" hidden>Guardar cambio GDExpress</button><p class="gd-mensaje" aria-live="polite"></p>'+
+    '<div class="fin-auth" hidden><label>Client_ID<div class="secreto"><input type="password" class="fin-client-id" autocomplete="new-password" placeholder="********"><button type="button" class="mostrar fin-mostrar-id">Mostrar</button></div></label><label>Client_Secret<div class="secreto"><input type="password" class="fin-client-secret" autocomplete="new-password" placeholder="********"><button type="button" class="mostrar fin-mostrar-secret">Mostrar</button></div></label><label>Código tipo documento<input type="text" class="fin-subtipo" maxlength="80" placeholder="Vacío: valor del certificado"></label><label>Workflow<input type="text" class="fin-workflow" maxlength="80" placeholder="Vacío: valor del certificado"></label><button type="button" class="btn secundario fin-guardar">Guardar configuración Finnegans</button></div>'+
+    '<button type="button" class="btn secundario fin-guardar-apagado" hidden>Guardar cambio Finnegans</button><p class="fin-mensaje" aria-live="polite"></p>';
+  const check=fila.querySelector('.gd-check'),campo=fila.querySelector('.gd-auth'),clave=fila.querySelector('.gd-clave');
+  const mostrar=fila.querySelector('.gd-mostrar'),guardar=fila.querySelector('.gd-auth .gd-guardar');
+  const guardarApagado=fila.querySelector('.gd-guardar-apagado'),mensaje=fila.querySelector('.gd-mensaje');
+  let editada=false,revelada=false;
+  check.checked=Boolean(empresa.usa_gdexpress);
+  function ocultar(){
+    if(revelada&&!editada)clave.value='';
+    revelada=false;clave.type='password';mostrar.textContent='Mostrar';
+  }
+  ocultarClavesGD.push(ocultar);
+  function actualizar(){campo.hidden=!check.checked;guardarApagado.hidden=check.checked||!empresa.usa_gdexpress;ocultar();mensaje.textContent='';}
+  check.onchange=actualizar;actualizar();
+  clave.placeholder=empresa.auth_key_configurada?'********':'Ingresá la AuthKey';
+  clave.oninput=()=>{editada=true;revelada=false;mensaje.textContent=''};
+  mostrar.onclick=async()=>{
+    if(clave.type==='text'){ocultar();return}
+    try{
+      if(!clave.value&&empresa.auth_key_configurada){
+        const datos=await api('/api/configuracion/sii/'+encodeURIComponent(perfil)+'/empresas-gdexpress/'+encodeURIComponent(empresa.rut)+'/revelar',{method:'POST'});
+        if(actual!==perfil)return;
+        clave.value=datos.valor;revelada=true;editada=false;
+      }
+      clave.type='text';mostrar.textContent='Ocultar';
+    }catch(error){mensaje.textContent=error.message;mensaje.className='gd-mensaje error'}
+  };
+  async function guardarFila(){
+    const boton=check.checked?guardar:guardarApagado;boton.disabled=true;mensaje.textContent='';mensaje.className='gd-mensaje';
+    try{
+      const resultado=await api('/api/configuracion/sii/'+encodeURIComponent(perfil)+'/empresas-gdexpress/'+encodeURIComponent(empresa.rut),{
+        method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({usa_gdexpress:check.checked,auth_key:editada?clave.value:null})
+      });
+      if(actual!==perfil)return;
+      empresa.usa_gdexpress=resultado.usa_gdexpress;
+      empresa.auth_key_configurada=resultado.auth_key_configurada;
+      editada=false;revelada=false;clave.value='';clave.type='password';
+      clave.placeholder=empresa.auth_key_configurada?'********':'Ingresá la AuthKey';mostrar.textContent='Mostrar';
+      actualizar();
+      mensaje.textContent='Configuración guardada.';mensaje.className='gd-mensaje ok';
+    }catch(error){mensaje.textContent=error.message;mensaje.className='gd-mensaje error'}
+    finally{boton.disabled=false}
+  }
+  guardar.onclick=guardarFila;guardarApagado.onclick=guardarFila;
+  const finCheck=fila.querySelector('.fin-check'),finCampos=fila.querySelector('.fin-auth');
+  const finId=fila.querySelector('.fin-client-id'),finSecret=fila.querySelector('.fin-client-secret');
+  const finSubtipo=fila.querySelector('.fin-subtipo'),finWorkflow=fila.querySelector('.fin-workflow');
+  const finGuardar=fila.querySelector('.fin-guardar'),finApagado=fila.querySelector('.fin-guardar-apagado');
+  const finMensaje=fila.querySelector('.fin-mensaje');
+  const secretos=[
+    {entrada:finId,boton:fila.querySelector('.fin-mostrar-id'),campo:'client_id',configurado:'client_id_configurado',editado:false,revelado:false},
+    {entrada:finSecret,boton:fila.querySelector('.fin-mostrar-secret'),campo:'client_secret',configurado:'client_secret_configurado',editado:false,revelado:false}
+  ];
+  function ocultarFin(){secretos.forEach(secreto=>{
+    if(secreto.revelado&&!secreto.editado)secreto.entrada.value='';
+    secreto.revelado=false;secreto.entrada.type='password';secreto.boton.textContent='Mostrar';
+  })}
+  ocultarClavesGD.push(ocultarFin);
+  finCheck.checked=Boolean(empresa.usa_otra_base_finnegans);
+  finSubtipo.value=empresa.subtipo_codigo||'';finWorkflow.value=empresa.workflow_codigo||'';
+  function actualizarFin(){finCampos.hidden=!finCheck.checked;finApagado.hidden=finCheck.checked||!empresa.usa_otra_base_finnegans;ocultarFin();finMensaje.textContent=''}
+  finCheck.onchange=actualizarFin;actualizarFin();
+  secretos.forEach(secreto=>{
+    secreto.entrada.placeholder=empresa[secreto.configurado]?'********':'Ingresá '+secreto.campo;
+    secreto.entrada.oninput=()=>{secreto.editado=true;secreto.revelado=false;finMensaje.textContent=''};
+    secreto.boton.onclick=async()=>{
+      if(secreto.entrada.type==='text'){ocultarFin();return}
+      try{
+        if(!secreto.entrada.value&&empresa[secreto.configurado]){
+          const datos=await api('/api/configuracion/sii/'+encodeURIComponent(perfil)+'/empresas-finnegans/'+encodeURIComponent(empresa.rut)+'/revelar',{
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campo:secreto.campo})
+          });
+          if(actual!==perfil)return;
+          secreto.entrada.value=datos.valor;secreto.revelado=true;secreto.editado=false;
+        }
+        secreto.entrada.type='text';secreto.boton.textContent='Ocultar';
+      }catch(error){finMensaje.textContent=error.message;finMensaje.className='fin-mensaje error'}
+    };
+  });
+  async function guardarFinnegans(){
+    const boton=finCheck.checked?finGuardar:finApagado;boton.disabled=true;
+    finMensaje.textContent='';finMensaje.className='fin-mensaje';
+    try{
+      const resultado=await api('/api/configuracion/sii/'+encodeURIComponent(perfil)+'/empresas-finnegans/'+encodeURIComponent(empresa.rut),{
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+          usa_otra_base_finnegans:finCheck.checked,
+          client_id:secretos[0].editado?finId.value:null,
+          client_secret:secretos[1].editado?finSecret.value:null,
+          subtipo_codigo:finSubtipo.value,workflow_codigo:finWorkflow.value
+        })
+      });
+      if(actual!==perfil)return;
+      Object.assign(empresa,resultado);ocultarFin();
+      secretos.forEach(secreto=>{
+        secreto.editado=false;secreto.revelado=false;secreto.entrada.value='';
+        secreto.entrada.placeholder=empresa[secreto.configurado]?'********':'Ingresá '+secreto.campo;
+      });
+      actualizarFin();finMensaje.textContent='Configuración Finnegans guardada.';
+      finMensaje.className='fin-mensaje ok';
+    }catch(error){finMensaje.textContent=error.message;finMensaje.className='fin-mensaje error'}
+    finally{boton.disabled=false}
+  }
+  finGuardar.onclick=guardarFinnegans;finApagado.onclick=guardarFinnegans;
+  return fila;
+}
+async function cargarEmpresasGD(perfil){
+  $('gdPanel').hidden=false;$('gdEstado').hidden=false;$('gdEstado').className='estado';$('gdEstado').textContent='Cargando empresas del certificado…';
+  try{
+    const lista=await esperarListaEmpresasGD();
+    if(actual!==perfil||nuevo)return;
+    lista.replaceChildren();
+    const datos=await api('/api/configuracion/sii/'+encodeURIComponent(perfil)+'/empresas-gdexpress');
+    if(actual!==perfil||nuevo)return;
+    $('gdTransporte').hidden=datos.gdexpress_transporte_seguro!==false;
+    if(!datos.empresas?.length){
+      $('gdEstado').textContent=datos.consultado?'Este certificado no tiene empresas asociadas.':'Aún no se consultaron las empresas de este certificado. Usá “Usar este certificado” para cargarlas desde el SII.';
+      return;
+    }
+    $('gdEstado').hidden=true;
+    datos.empresas.forEach(empresa=>lista.append(filaEmpresaGD(empresa,perfil)));
+    filtrarEmpresasGD();
+  }catch(error){if(actual===perfil){$('gdEstado').textContent=error.message;$('gdEstado').className='estado error'}}
+}
 const camposSensibles={password:'mostrarPassword',clientId:'mostrarClientId',clientSecret:'mostrarClientSecret'};
 function prepararCampo(id,configurado){
   const entrada=$(id),boton=$(camposSensibles[id]);
@@ -80,6 +234,7 @@ async function mostrarCampo(id,campo){
   entrada.type='text';$(camposSensibles[id]).textContent='Ocultar';
 }
 function nuevoPerfil(){
+  limpiarEmpresasGD();
   $('form').reset();actual=null;nuevo=true;$('titulo').textContent='Nuevo certificado';
   marcarSeleccion();
   $('estado').hidden=true;$('form').hidden=false;$('activar').hidden=true;
@@ -92,6 +247,7 @@ function nuevoPerfil(){
 }
 async function cargar(id){
   try{
+    limpiarEmpresasGD();
     Object.keys(camposSensibles).forEach(ocultarCampo);
     actual=id;nuevo=false;marcarSeleccion();
     $('form').hidden=true;$('estado').hidden=false;
@@ -106,12 +262,15 @@ async function cargar(id){
     prepararCampo('password',p.password_configurada);
     prepararCampo('clientId',p.client_id_configurado);
     prepararCampo('clientSecret',p.client_secret_configurado);
+    $('subtipoDefecto').value=p.subtipo_codigo||'';
+    $('workflowDefecto').value=p.workflow_codigo||'';
     $('archivoAyuda').textContent=p.certificado_vencido
       ?'Certificado vencido el '+p.certificado_vigente_hasta+'. Cargá uno renovado para poder usar este perfil.'
       :p.certificado_aun_no_vigente?'Este certificado todavía no está vigente.'
       :p.certificado_configurado?'Archivo configurado. Vacío conserva el actual.':'Falta el archivo.';
     $('secretAyuda').textContent=p.client_secret_configurado?'Client_Secret configurado. Vacío conserva el actual.':'Client_Secret no configurado.';
     aviso('');
+    await cargarEmpresasGD(id);
   }catch(e){aviso(e.message,'error')}
 }
 async function b64(){const f=$('archivo').files[0];if(!f)return null;const a=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)}
@@ -121,7 +280,7 @@ $('mostrarPassword').onclick=()=>mostrarCampo('password','password').catch(e=>av
 $('mostrarClientId').onclick=()=>mostrarCampo('clientId','client_id').catch(e=>aviso(e.message,'error'));
 $('mostrarClientSecret').onclick=()=>mostrarCampo('clientSecret','client_secret').catch(e=>aviso(e.message,'error'));
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden)Object.keys(camposSensibles).forEach(ocultarCampo);
+  if(document.hidden){Object.keys(camposSensibles).forEach(ocultarCampo);ocultarClavesGD.forEach(ocultar=>ocultar())}
 });
 $('activar').onclick=async()=>{
   const boton=$('activar');boton.disabled=true;boton.textContent='Actualizando empresas…';aviso('');
@@ -154,6 +313,7 @@ $('eliminar').onclick=async()=>{
       })
     });
     Object.keys(camposSensibles).forEach(ocultarCampo);
+    limpiarEmpresasGD();
     actual=null;nuevo=false;$('form').reset();$('form').hidden=true;
     try{localStorage.removeItem('empresaActual')}catch(e){}
     $('titulo').textContent='Seleccioná un certificado';
@@ -176,7 +336,9 @@ $('form').onsubmit=async e=>{
       password:nuevo?$('password').value:valorEditado('password'),
       certificado_b64:archivo,
       client_id:nuevo?$('clientId').value:valorEditado('clientId'),
-      client_secret:nuevo?$('clientSecret').value:valorEditado('clientSecret')};
+      client_secret:nuevo?$('clientSecret').value:valorEditado('clientSecret'),
+      subtipo_codigo:$('subtipoDefecto').value,
+      workflow_codigo:$('workflowDefecto').value};
     const perfilGuardado=actual;
     const url=nuevo?'/api/configuracion/sii':'/api/configuracion/sii/'+encodeURIComponent(actual);
     const resultado=await api(url,{method:nuevo?'POST':'PATCH',

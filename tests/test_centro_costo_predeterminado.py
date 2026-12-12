@@ -55,8 +55,8 @@ def test_bien_de_uso_se_detecta_solo_si_la_cuenta_lo_pide():
     assert llamadas.count(("GET", "producto/BIEN_USO")) == 1
 
 
-def test_payload_agrega_dimensiones_a_cada_linea_segun_producto():
-    cliente, _ = _cliente_con_catalogo()
+def test_payload_no_envia_dimensiones_ni_consulta_cuentas():
+    cliente, llamadas = _cliente_con_catalogo()
     documento = Documento(
         empresa_rut="00000000-0", tipo="33", folio=125,
         proveedor_rut="11111111-1", proveedor_nombre="Prueba",
@@ -76,26 +76,35 @@ def test_payload_agrega_dimensiones_a_cada_linea_segun_producto():
         )
     productos = payload["Productos"]
     assert len(productos) == 3
-    assert [dimension["dimensionCodigo"] for dimension in productos[0]["DimensionDistribucion"]] == [
-        "DIMCTC", "DIMBU",
-    ]
-    assert [dimension["dimensionCodigo"] for dimension in productos[1]["DimensionDistribucion"]] == [
-        "DIMCTC",
-    ]
-    assert [dimension["dimensionCodigo"] for dimension in productos[2]["DimensionDistribucion"]] == [
-        "DIMCTC", "DIMBU",
-    ]
-    for linea in productos:
-        dimensiones = {dimension["dimensionCodigo"]: dimension for dimension in linea["DimensionDistribucion"]}
-        assert dimensiones["DIMCTC"]["tipoCalculo"] == "2"
-        assert dimensiones["DIMCTC"]["distribucionItems"] == [
-            {"codigo": "5", "porcentaje": 100},
-        ]
-        if linea["ProductoCodigo"] == "BIEN_USO":
-            assert dimensiones["DIMBU"]["tipoCalculo"] == "2"
-            assert dimensiones["DIMBU"]["distribucionItems"] == [
-                {"codigo": "EPRUEB-001", "porcentaje": 100},
-            ]
+    assert all(linea["DimensionDistribucion"] == [] for linea in productos)
+    assert llamadas == []
+
+
+def test_envio_usa_json_con_dimensiones_vacias_sin_consultar_cuentas():
+    cliente = object.__new__(FinnegansClient)
+    pedidos = []
+
+    def pedir(metodo, ruta, payload):
+        pedidos.append((metodo, ruta, payload))
+        return {"Codigo": "COMPROBANTE_PRUEBA"}
+
+    cliente._pedir = pedir
+    documento = Documento(
+        empresa_rut="00000000-0", tipo="33", folio=126,
+        proveedor_rut="11111111-1", proveedor_nombre="Prueba",
+        fecha=date(2025, 1, 2), neto=100, iva=19, exento=0, total=119,
+        items=[{"desc": "Producto", "cant": 1, "precio": 100, "subtotal": 100}],
+    )
+    configuracion = replace(settings, finnegans_workflow="FLUJO_PRUEBA",
+                            finnegans_producto="PRODUCTO_PRUEBA")
+    with patch("app.finnegans.client.settings", configuracion):
+        resultado = cliente.send_document(documento, empresa_codigo="EMPRESA_PRUEBA")
+    assert resultado.ok
+    assert len(pedidos) == 1
+    metodo, ruta, payload = pedidos[0]
+    assert (metodo, ruta) == ("POST", "facturaCompra")
+    assert all(linea["DimensionDistribucion"] == [] for linea in payload["Productos"])
+    assert "Conceptos" not in payload
 
 
 def test_no_inventa_requisito_si_faltan_datos_de_cuenta():
@@ -151,7 +160,8 @@ def test_descuento_por_item_consulta_la_cuenta_de_su_producto():
 if __name__ == "__main__":
     test_lee_dimension_de_cuenta_y_reutiliza_consultas()
     test_bien_de_uso_se_detecta_solo_si_la_cuenta_lo_pide()
-    test_payload_agrega_dimensiones_a_cada_linea_segun_producto()
+    test_payload_no_envia_dimensiones_ni_consulta_cuentas()
+    test_envio_usa_json_con_dimensiones_vacias_sin_consultar_cuentas()
     test_no_inventa_requisito_si_faltan_datos_de_cuenta()
     test_resuelve_los_productos_del_documento_y_del_descuento()
     test_descuento_por_item_consulta_la_cuenta_de_su_producto()

@@ -22,6 +22,7 @@ ARCHIVO_CERTIFICADO = DIRECTORIO_SECRETOS / "certificado.pfx"
 ARCHIVO_PERFILES = DIRECTORIO_SECRETOS / "sii_certificados.json"
 MAXIMO_CERTIFICADO = 10 * 1024 * 1024
 _RUT = re.compile(r"^[0-9.]+-[0-9Kk]$")
+_CODIGO_FINNEGANS = re.compile(r"^[A-Za-z0-9._-]{0,80}$")
 
 
 class ConfiguracionSIIError(RuntimeError):
@@ -168,9 +169,121 @@ def detalle(identificador: str) -> dict:
         "password_configurada": bool(perfil.get("password")),
         "client_id_configurado": bool(perfil.get("client_id")),
         "client_secret_configurado": bool(perfil.get("client_secret")),
+        "subtipo_codigo": perfil.get("finnegans_subtipo_codigo", ""),
+        "workflow_codigo": perfil.get("finnegans_workflow_codigo", ""),
         "activo": estado()["activo"] == identificador,
         **_vigencia(perfil),
     }
+
+
+def _codigo_finnegans(valor: str | None, campo: str) -> str | None:
+    if valor is None:
+        return None
+    codigo = valor.strip()
+    if not _CODIGO_FINNEGANS.fullmatch(codigo):
+        raise ConfiguracionSIIError(
+            f"{campo} debe tener hasta 80 caracteres: letras, números, punto, guion o guion bajo."
+        )
+    return codigo
+
+
+def parametros_finnegans_para_perfil(identificador: str) -> dict[str, str]:
+    """Códigos efectivos del perfil. Vacío en subtipo conserva el mapeo por tipo SII."""
+    perfil = _leer_perfiles()["perfiles"].get(identificador)
+    if not perfil:
+        raise ConfiguracionSIIError("El certificado seleccionado no existe.")
+    return {
+        "workflow_codigo": perfil.get("finnegans_workflow_codigo") or settings.finnegans_workflow or "",
+        "subtipo_codigo": perfil.get("finnegans_subtipo_codigo") or "",
+    }
+
+
+def _finnegans_empresa(identificador: str, rut: str) -> dict:
+    perfil = _leer_perfiles()["perfiles"].get(identificador)
+    if not perfil:
+        return {}
+    return perfil.get("finnegans_empresas", {}).get(rut, {})
+
+
+def estado_finnegans_empresas(identificador: str) -> dict[str, dict]:
+    perfil = _leer_perfiles()["perfiles"].get(identificador)
+    if not perfil:
+        return {}
+    return {
+        rut: {
+            "usa_otra_base_finnegans": bool(configuracion.get("usa_otra_base")),
+            "client_id_configurado": bool(configuracion.get("client_id")),
+            "client_secret_configurado": bool(configuracion.get("client_secret")),
+            "subtipo_codigo": configuracion.get("subtipo_codigo", ""),
+            "workflow_codigo": configuracion.get("workflow_codigo", ""),
+        }
+        for rut, configuracion in perfil.get("finnegans_empresas", {}).items()
+        if isinstance(configuracion, dict)
+    }
+
+
+def guardar_finnegans_empresa(identificador: str, rut: str, usar: bool,
+                              client_id: str | None = None, client_secret: str | None = None,
+                              subtipo_codigo: str | None = None,
+                              workflow_codigo: str | None = None) -> dict:
+    datos = _leer_perfiles()
+    perfil = datos["perfiles"].get(identificador)
+    if not perfil:
+        raise ConfiguracionSIIError("El certificado seleccionado no existe.")
+    configuraciones = perfil.setdefault("finnegans_empresas", {})
+    anterior = configuraciones.get(rut, {})
+    actualizado = dict(anterior) if isinstance(anterior, dict) else {}
+    for campo, valor in (("client_id", client_id), ("client_secret", client_secret)):
+        if valor is not None and valor != "":
+            limpio = valor.strip()
+            if not limpio or len(limpio) > 1000 or any(ord(c) < 32 or ord(c) == 127 for c in limpio):
+                raise ConfiguracionSIIError("Las credenciales de Finnegans no son válidas.")
+            actualizado[campo] = limpio
+    if subtipo_codigo is not None:
+        actualizado["subtipo_codigo"] = _codigo_finnegans(subtipo_codigo, "Código tipo de documento")
+    if workflow_codigo is not None:
+        actualizado["workflow_codigo"] = _codigo_finnegans(workflow_codigo, "Workflow")
+    if usar and (not actualizado.get("client_id") or not actualizado.get("client_secret")):
+        raise ConfiguracionSIIError("Completá Client_ID y Client_Secret antes de activar otra base Finnegans.")
+    actualizado["usa_otra_base"] = usar
+    configuraciones[rut] = actualizado
+    _escribir_perfiles(datos)
+    return estado_finnegans_empresas(identificador)[rut]
+
+
+def revelar_finnegans_empresa(identificador: str, rut: str, campo: str) -> str:
+    if campo not in {"client_id", "client_secret"}:
+        raise ConfiguracionSIIError("El campo solicitado no se puede mostrar.")
+    valor = _finnegans_empresa(identificador, rut).get(campo)
+    if not valor:
+        raise ConfiguracionSIIError("Este campo aún no tiene un valor guardado.")
+    return valor
+
+
+def contexto_finnegans(identificador: str, rut: str) -> str:
+    """Clave local estable: evita mezclar catálogos y asociaciones de bases distintas."""
+    if not _finnegans_empresa(identificador, rut).get("usa_otra_base"):
+        return identificador
+    firma = hashlib.sha256((identificador + "\0" + rut).encode("utf-8")).hexdigest()[:32]
+    return "empresa-" + firma
+
+
+def credenciales_finnegans_para_empresa(identificador: str, rut: str) -> tuple[str, str, str]:
+    configuracion = _finnegans_empresa(identificador, rut)
+    if not configuracion.get("usa_otra_base"):
+        return credenciales_finnegans_para_perfil(identificador)
+    if not configuracion.get("client_id") or not configuracion.get("client_secret"):
+        raise ConfiguracionSIIError("Completá las credenciales Finnegans de esta empresa en Configuración.")
+    return contexto_finnegans(identificador, rut), configuracion["client_id"], configuracion["client_secret"]
+
+
+def parametros_finnegans_para_empresa(identificador: str, rut: str) -> dict[str, str]:
+    parametros = parametros_finnegans_para_perfil(identificador)
+    configuracion = _finnegans_empresa(identificador, rut)
+    if configuracion.get("usa_otra_base"):
+        parametros["workflow_codigo"] = configuracion.get("workflow_codigo") or parametros["workflow_codigo"]
+        parametros["subtipo_codigo"] = configuracion.get("subtipo_codigo") or parametros["subtipo_codigo"]
+    return parametros
 
 
 def revelar(identificador: str, campo: str) -> str:
@@ -189,6 +302,70 @@ def revelar(identificador: str, campo: str) -> str:
     if not valor:
         raise ConfiguracionSIIError("Este campo aún no tiene un valor guardado.")
     return valor
+
+
+def estado_gdexpress(identificador: str) -> dict[str, dict]:
+    """Configuración pública por empresa, sin entregar ninguna AuthKey."""
+    perfil = _leer_perfiles()["perfiles"].get(identificador)
+    if not perfil:
+        raise ConfiguracionSIIError("El certificado seleccionado no existe.")
+    return {
+        rut: {
+            "usa_gdexpress": bool(configuracion.get("usa_gdexpress")),
+            "auth_key_configurada": bool(configuracion.get("auth_key")),
+        }
+        for rut, configuracion in perfil.get("gdexpress_empresas", {}).items()
+        if isinstance(configuracion, dict)
+    }
+
+
+def guardar_gdexpress(identificador: str, rut: str, usar: bool,
+                      auth_key: str | None = None) -> dict:
+    """Guarda la elección y el secreto en el mismo archivo privado que el perfil."""
+    datos = _leer_perfiles()
+    perfil = datos["perfiles"].get(identificador)
+    if not perfil:
+        raise ConfiguracionSIIError("El certificado seleccionado no existe.")
+    configuraciones = perfil.setdefault("gdexpress_empresas", {})
+    anterior = configuraciones.get(rut, {})
+    clave = anterior.get("auth_key", "") if isinstance(anterior, dict) else ""
+    if auth_key is not None and auth_key != "":
+        if len(auth_key) > 1000 or any(ord(caracter) < 32 or ord(caracter) == 127 for caracter in auth_key):
+            raise ConfiguracionSIIError("La AuthKey de GDExpress no es válida.")
+        clave = auth_key.strip()
+    if usar and not clave:
+        raise ConfiguracionSIIError("Ingresá la AuthKey antes de activar GDExpress para esta empresa.")
+    if usar or clave:
+        configuraciones[rut] = {"usa_gdexpress": usar, "auth_key": clave}
+    else:
+        configuraciones.pop(rut, None)
+    _escribir_perfiles(datos)
+    return {"usa_gdexpress": usar, "auth_key_configurada": bool(clave)}
+
+
+def revelar_gdexpress(identificador: str, rut: str) -> str:
+    """Revela una AuthKey solo a la ruta de administración solicitada explícitamente."""
+    perfil = _leer_perfiles()["perfiles"].get(identificador)
+    if not perfil:
+        raise ConfiguracionSIIError("El certificado seleccionado no existe.")
+    clave = perfil.get("gdexpress_empresas", {}).get(rut, {}).get("auth_key")
+    if not clave:
+        raise ConfiguracionSIIError("Esta empresa aún no tiene una AuthKey guardada.")
+    return clave
+
+
+def authkey_gdexpress_para_empresa(identificador: str, rut: str) -> str | None:
+    """Uso interno: None conserva la sincronización del SII para esta empresa."""
+    perfil = _leer_perfiles()["perfiles"].get(identificador)
+    if not perfil:
+        raise ConfiguracionSIIError("El certificado seleccionado no existe.")
+    configuracion = perfil.get("gdexpress_empresas", {}).get(rut, {})
+    if not configuracion.get("usa_gdexpress"):
+        return None
+    clave = configuracion.get("auth_key")
+    if not clave:
+        raise ConfiguracionSIIError("Configurá la AuthKey de GDExpress para esta empresa.")
+    return clave
 
 
 def perfil_activo_id() -> str:
@@ -334,7 +511,8 @@ def _escribir_env(valores: dict[str, str]) -> None:
 
 
 def guardar(nombre: str, rut: str, password: str, certificado_b64: str,
-            client_id: str = "", client_secret: str | None = "") -> dict:
+            client_id: str = "", client_secret: str | None = "",
+            subtipo_codigo: str = "", workflow_codigo: str = "") -> dict:
     try:
         contenido = base64.b64decode(certificado_b64, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -343,6 +521,8 @@ def guardar(nombre: str, rut: str, password: str, certificado_b64: str,
     nombre_limpio = nombre.strip()[:80]
     if not nombre_limpio:
         raise ConfiguracionSIIError("Dale un nombre para distinguir este certificado.")
+    subtipo = _codigo_finnegans(subtipo_codigo, "Código tipo de documento")
+    workflow = _codigo_finnegans(workflow_codigo, "Workflow")
     datos = _leer_perfiles()
     huella = _huella(contenido)
     for perfil in datos["perfiles"].values():
@@ -366,7 +546,9 @@ def guardar(nombre: str, rut: str, password: str, certificado_b64: str,
         datos["perfiles"][identificador] = {"nombre": nombre_limpio, "rut": rut_limpio,
                                               "archivo": archivo_final.name, "password": password,
                                               "huella": huella, "client_id": client_id.strip(),
-                                              "client_secret": client_secret}
+                                              "client_secret": client_secret,
+                                              "finnegans_subtipo_codigo": subtipo,
+                                              "finnegans_workflow_codigo": workflow}
         _activar(identificador, datos)
     except Exception as exc:
         Path(temporal).unlink(missing_ok=True)
@@ -380,7 +562,8 @@ def guardar(nombre: str, rut: str, password: str, certificado_b64: str,
 
 def editar(identificador: str, nombre: str, rut: str, password: str | None,
            certificado_b64: str | None, client_id: str | None,
-           client_secret: str | None) -> dict:
+           client_secret: str | None, subtipo_codigo: str | None = None,
+           workflow_codigo: str | None = None) -> dict:
     """Actualiza un perfil; los secretos omitidos se conservan sin devolverlos."""
     datos = _leer_perfiles()
     perfil = datos["perfiles"].get(identificador)
@@ -392,6 +575,8 @@ def editar(identificador: str, nombre: str, rut: str, password: str | None,
     rut_limpio = rut.strip().upper()
     if not _RUT.fullmatch(rut_limpio):
         raise ConfiguracionSIIError("Ingresá un RUT válido, por ejemplo 12345678-9.")
+    subtipo_nuevo = _codigo_finnegans(subtipo_codigo, "Código tipo de documento")
+    workflow_nuevo = _codigo_finnegans(workflow_codigo, "Workflow")
 
     contenido = None
     if certificado_b64:
@@ -425,6 +610,9 @@ def editar(identificador: str, nombre: str, rut: str, password: str | None,
             raise ConfiguracionSIIError("No se encontró el certificado. Cargá el archivo junto con la contraseña.")
         _validar(rut_limpio, password, archivo_existente.read_bytes())
 
+    if rut_limpio != perfil.get("rut", "").strip().upper():
+        perfil.pop("gdexpress_empresas", None)
+        perfil.pop("finnegans_empresas", None)
     perfil.update({"nombre": nombre_limpio, "rut": rut_limpio})
     if password is not None and password != "":
         perfil["password"] = password
@@ -432,6 +620,10 @@ def editar(identificador: str, nombre: str, rut: str, password: str | None,
         perfil["client_id"] = client_id.strip()
     if client_secret is not None:
         perfil["client_secret"] = client_secret
+    if subtipo_codigo is not None:
+        perfil["finnegans_subtipo_codigo"] = subtipo_nuevo
+    if workflow_codigo is not None:
+        perfil["finnegans_workflow_codigo"] = workflow_nuevo
     if datos.get("activo") == identificador:
         _activar(identificador, datos)
     else:

@@ -66,14 +66,12 @@ def test_payload_conserva_el_exento_del_sii():
     assert payload["Productos"][1]["ImporteExento"] == 0
     assert payload["Productos"][2]["Precio"] == 3586
     assert payload["Productos"][2]["ImporteExento"] == 3586
-    assert payload["Conceptos"][0]["ImporteEditable"] is True
-    assert payload["Conceptos"][1]["ImporteEditable"] is True
-    assert payload["Conceptos"][1]["ConceptoImporteGravado"] == 3586
+    assert "Conceptos" not in payload
     assert payload["ImporteTotalControl"] == 42150
     assert sum(
         Decimal(str(linea["Cantidad"])) * Decimal(str(linea["Precio"]))
         for linea in payload["Productos"]
-    ) + sum(concepto["ConceptoImporte"] for concepto in payload["Conceptos"]) == 42150
+    ) + Decimal(str(documento.iva)) == 42150
     assert ajuste_importe_exento(documento, payload) == 3586
     json.dumps(payload)
 
@@ -122,12 +120,12 @@ def test_impuesto_especifico_negativo_impreso_como_montos_concilia_total():
         and linea["ImporteExento"] == -217686
         for linea in payload["Productos"]
     )
-    assert payload["Conceptos"][1]["ConceptoImporteGravado"] == -217686
+    assert "Conceptos" not in payload
     assert payload["ImporteTotalControl"] == 2836000
     assert sum(
         Decimal(str(linea["Cantidad"])) * Decimal(str(linea["Precio"]))
         for linea in payload["Productos"]
-    ) + sum(Decimal(str(c["ConceptoImporte"])) for c in payload["Conceptos"]) == 2836000
+    ) + Decimal(str(documento.iva)) == 2836000
 
 
 def test_impuesto_especifico_negativo_no_oculta_otra_diferencia():
@@ -194,21 +192,17 @@ def test_seleccion_de_producto_llega_a_la_vista_previa():
     ]
 
 
-def test_centro_de_costo_cubre_tambien_las_lineas_de_ajuste():
+def test_dimensiones_vacias_cubren_tambien_las_lineas_de_ajuste():
     distribucion = {0: [{"codigo": "CC_PRUEBA", "porcentaje": 100}]}
     payload = _payload(_documento(), {0: "COMBUSTIBLE_PRUEBA"}, distribucion)
-    esperado = [{
-        "dimensionCodigo": "DIMCTC", "distribucionCodigo": "", "tipoCalculo": "2",
-        "distribucionItems": [{"codigo": "5", "porcentaje": 100}],
-    }]
     assert [linea["DimensionDistribucion"] for linea in payload["Productos"]] == [
-        esperado, esperado, esperado,
+        [], [], [],
     ]
     assert payload["ImporteTotalControl"] == 42150
     json.dumps(payload)
 
 
-def test_centro_de_pruebas_tambien_para_producto_que_no_lo_requiere():
+def test_dimensiones_vacias_tambien_para_producto_que_no_lo_requiere():
     documento = _documento(items=[
         {"desc": "Gasto A", "cant": 1, "precio": 16000, "subtotal": 16000},
         {"desc": "Gasto B", "cant": 1, "precio": 16407, "subtotal": 16407},
@@ -217,24 +211,17 @@ def test_centro_de_pruebas_tambien_para_producto_que_no_lo_requiere():
         documento, {0: "REQUIERE_CENTRO", 1: "SIN_CENTRO"},
         productos_con_centro_requerido={"REQUIERE_CENTRO"},
     )
-    assert payload["Productos"][0]["DimensionDistribucion"][0]["distribucionItems"] == [
-        {"codigo": "5", "porcentaje": 100}
-    ]
-    assert payload["Productos"][1]["DimensionDistribucion"][0]["distribucionItems"] == [
-        {"codigo": "5", "porcentaje": 100}
-    ]
+    assert all(linea["DimensionDistribucion"] == [] for linea in payload["Productos"])
 
 
-def test_centro_de_pruebas_prevalece_sobre_manual():
+def test_dimensiones_vacias_prevalecen_sobre_distribucion_manual():
     payload = _payload(
         _documento(), {0: "REQUIERE_CENTRO"},
         {0: [{"codigo": "OTRO", "porcentaje": 100}]},
         {"REQUIERE_CENTRO"},
     )
     assert all(
-        linea["DimensionDistribucion"][0]["distribucionItems"] == [
-            {"codigo": "5", "porcentaje": 100}
-        ] for linea in payload["Productos"]
+        linea["DimensionDistribucion"] == [] for linea in payload["Productos"]
     )
 
 
@@ -358,6 +345,8 @@ def test_vista_previa_informa_el_ajuste_sin_alterar_el_json():
          patch("app.routers.documents._exigir_documento_permitido"), \
          patch("app.routers.documents.usuarios.exigir_perfil", return_value="perfil-prueba"), \
          patch("app.routers.documents.usuarios.exigir_empresa", return_value="EMPRESA_PRUEBA"), \
+         patch("app.routers.documents.configuracion_sii.parametros_finnegans_para_perfil",
+               return_value={"workflow_codigo": "FLUJO_PRUEBA", "subtipo_codigo": "FC_ESPECIAL"}), \
          patch("app.routers.documents._codigos_seleccionados", return_value={}), \
          patch("app.routers.documents._centros_seleccionados", return_value={}), \
          patch("app.routers.documents._productos_con_centro_requerido", return_value=set()), \
@@ -366,6 +355,8 @@ def test_vista_previa_informa_el_ajuste_sin_alterar_el_json():
     assert respuesta.headers["X-Ajuste-Importe-Exento"] == "436"
     assert respuesta.headers["Cache-Control"] == "no-store"
     assert "X-Ajuste-Importe-Exento" not in payload
+    assert payload["WorkflowCodigo"] == "FLUJO_PRUEBA"
+    assert payload["TransaccionSubtipoCodigo"] == "FC_ESPECIAL"
 
 
 if __name__ == "__main__":
@@ -375,9 +366,9 @@ if __name__ == "__main__":
     test_impuesto_especifico_negativo_no_oculta_otra_diferencia()
     test_redondeo_unitario_no_permite_una_diferencia_mayor()
     test_seleccion_de_producto_llega_a_la_vista_previa()
-    test_centro_de_costo_cubre_tambien_las_lineas_de_ajuste()
-    test_centro_de_pruebas_tambien_para_producto_que_no_lo_requiere()
-    test_centro_de_pruebas_prevalece_sobre_manual()
+    test_dimensiones_vacias_cubren_tambien_las_lineas_de_ajuste()
+    test_dimensiones_vacias_tambien_para_producto_que_no_lo_requiere()
+    test_dimensiones_vacias_prevalecen_sobre_distribucion_manual()
     test_diferencia_positiva_completa_importe_exento_sin_cambiar_precio()
     test_ie_conserva_la_linea_correcta_y_el_redondeo()
     test_sin_ie_no_cambia_las_lineas()

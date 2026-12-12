@@ -118,15 +118,11 @@ def test_payload_mantiene_items_y_descuento_en_linea_separada():
     assert productos[6]["Cantidad"] == -1
     assert productos[6]["Precio"] == 9454
     assert productos[6]["ImporteExento"] == 0
-    assert productos[6]["DimensionDistribucion"][0]["distribucionItems"] == [
-        {"codigo": "5", "porcentaje": 100}
-    ]
+    assert productos[6]["DimensionDistribucion"] == []
     assert productos[7]["ProductoCodigo"] == "PRODUCTO_PRUEBA"
-    assert productos[7]["DimensionDistribucion"][0]["distribucionItems"] == [
-        {"codigo": "5", "porcentaje": 100}
-    ]
+    assert productos[7]["DimensionDistribucion"] == []
     assert productos[7]["Precio"] == 0.4
-    assert payload["Conceptos"][0]["ConceptoImporteGravado"] == 81580
+    assert "Conceptos" not in payload
     assert sum(Decimal(str(p["Cantidad"])) * Decimal(str(p["Precio"]))
                for p in productos) + Decimal("15500") == Decimal("97080")
 
@@ -149,7 +145,7 @@ def test_sin_descuento_comprobado_no_se_compensa_solo():
                 pass
 
 
-def test_todas_las_lineas_usan_centro_de_pruebas():
+def test_todas_las_lineas_envian_dimension_vacia():
     configuracion = replace(
         settings, finnegans_workflow="FLUJO_PRUEBA", finnegans_producto="PRODUCTO_PRUEBA",
         finnegans_producto_descuento_afecto="DESCUENTO_PRUEBA",
@@ -160,14 +156,12 @@ def test_todas_las_lineas_usan_centro_de_pruebas():
             productos_con_centro_requerido={"DESCUENTO_PRUEBA"},
         )
     for linea in payload["Productos"]:
-        assert linea["DimensionDistribucion"][0]["distribucionItems"] == [
-            {"codigo": "5", "porcentaje": 100}
-        ]
+        assert linea["DimensionDistribucion"] == []
 
 
 if __name__ == "__main__":
     test_pdf_reconoce_descuento_global_y_concilia_redondeos()
     test_payload_mantiene_items_y_descuento_en_linea_separada()
     test_sin_descuento_comprobado_no_se_compensa_solo()
-    test_todas_las_lineas_usan_centro_de_pruebas()
+    test_todas_las_lineas_envian_dimension_vacia()
     print("Descuento global: OK")

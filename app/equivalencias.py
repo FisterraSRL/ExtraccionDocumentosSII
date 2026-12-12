@@ -168,7 +168,8 @@ def equivalencia_para(db: Session, perfil_id: str, descripcion: str) -> tuple[bo
 
 def listar(db: Session, perfil_id: str, q: str = "", estado: str = "todos",
            pagina: int = 1, limite: int = 50,
-           ids_permitidos: set[int] | None = None) -> dict:
+           ids_permitidos: set[int] | None = None,
+           detalle_empresa: dict[int, dict] | None = None) -> dict:
     if estado not in {"todos", "pendiente", "sugerido", "confirmado", "sin_equivalencia", "deshabilitado"}:
         raise ErrorEquivalencia("El filtro de estado no es válido.")
     pagina, limite = max(1, pagina), min(max(1, limite), 100)
@@ -219,9 +220,10 @@ def listar(db: Session, perfil_id: str, q: str = "", estado: str = "todos",
         nonlocal actualizado
         guardada = cache.get(sii.id)
         if guardada is None or guardada.catalogo_fecha != fecha_catalogo:
-            candidatos_posibles = {p.codigo: p for token in _tokens(sii.descripcion_original)
+            descripcion = ((detalle_empresa or {}).get(sii.id) or {}).get("descripcion_original") or sii.descripcion_original
+            candidatos_posibles = {p.codigo: p for token in _tokens(descripcion)
                                     for p in indice_productos.get(token, [])}
-            encontrados = _ordenar(sii.descripcion_original, list(candidatos_posibles.values()), 1)
+            encontrados = _ordenar(descripcion, list(candidatos_posibles.values()), 1)
             mejor = encontrados[0] if encontrados else None
             if guardada is None:
                 guardada = SugerenciaProducto(perfil_id=perfil_id, producto_sii_id=sii.id)
@@ -244,14 +246,17 @@ def listar(db: Session, perfil_id: str, q: str = "", estado: str = "todos",
     inicio = (pagina - 1) * limite
     filas = []
     for sii, eq, producto in candidatas[inicio:inicio + limite]:
+        detalle = (detalle_empresa or {}).get(sii.id) or {}
+        primera = detalle.get("primera_aparicion") or sii.primera_aparicion
+        ultima = detalle.get("ultima_aparicion") or sii.ultima_aparicion
         sugerencia = sugerir(sii) if eq is None else None
         situacion = eq.estado if eq else "sugerido" if sugerencia else "pendiente"
         filas.append({
-            "id": sii.id, "descripcion_original": sii.descripcion_original,
+            "id": sii.id, "descripcion_original": detalle.get("descripcion_original") or sii.descripcion_original,
             "descripcion_normalizada": sii.descripcion_normalizada,
-            "apariciones": sii.apariciones,
-            "primera_aparicion": sii.primera_aparicion.isoformat() if sii.primera_aparicion else None,
-            "ultima_aparicion": sii.ultima_aparicion.isoformat() if sii.ultima_aparicion else None,
+            "apariciones": detalle.get("apariciones", sii.apariciones),
+            "primera_aparicion": primera.isoformat() if primera else None,
+            "ultima_aparicion": ultima.isoformat() if ultima else None,
             "estado": situacion, "origen": eq.origen if eq else None,
             "producto": {"codigo": producto.codigo, "nombre": producto.nombre} if producto else None,
             "producto_codigo": eq.producto_codigo if eq else None,

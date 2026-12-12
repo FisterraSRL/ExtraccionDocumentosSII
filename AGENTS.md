@@ -4,7 +4,7 @@ Todo lo que hace falta para seguir trabajando en este repo sin haber visto las
 conversaciones anteriores. Leelo entero antes de tocar código: hay varias trampas que
 cuestan horas si se descubren solas, y están todas anotadas acá abajo.
 
-Última revisión: **26-nov-2026**. Si encontrás algo que ya no es cierto, corregilo en
+Última revisión: **12-dic-2026**. Si encontrás algo que ya no es cierto, corregilo en
 vez de dejarlo: este archivo solo sirve si se puede confiar en él.
 
 ---
@@ -56,6 +56,7 @@ punta, el envío. Es un pedido explícito del dueño del proyecto y no hay que c
 | Empresas representadas, con razón social | `SIIClient.get_empresas_con_nombre()` |
 | Grilla de recibidos del Portal FE | `SIIClient.listar_recibidos_portal()` |
 | PDF del documento y desglose de ítems | `get_pdf_documento()` + `app/sii/pdf_dte.py` |
+| Recibidos, XML y PDF de empresas GDExpress | `app/gdexpress.py` (consulta real validada en local) |
 | Portal web con login, selector de empresa y sincronización | `app/static/index.html` |
 | Armado del payload de Finnegans | `FinnegansClient.construir_payload()` |
 | Envío de la selección desde el portal | `POST /api/documents/send` |
@@ -65,24 +66,21 @@ punta, el envío. Es un pedido explícito del dueño del proyecto y no hay que c
 - `get_bhe()` — boletas de honorarios. Módulo aparte del SII, sin mapear.
 - `get_dte_xml()` — **hallazgo: el XML del DTE no se puede obtener del portal.** Se
   recorrieron todas las vistas del RCV con la sesión iniciada y ninguna lo entrega. El
-  detalle de ítems sale del PDF, no del XML. No vuelvas a intentar este camino sin un
-  dato nuevo.
+  detalle de ítems del SII sale del PDF, no del XML. GDExpress sí entrega el XML
+  para las empresas configuradas; no vuelvas a buscarlo en el portal SII sin un dato nuevo.
 
 **El primer documento entró en Finnegans el 8-oct-2026.** El folio de combustible
 usado en las pruebas quedó marcado como enviado y un GET posterior confirmó que
 Finnegans lo guardó con el importe de control correcto y tres líneas de producto. La
 cuenta de compra del producto elegido exige distribuir el 100 % en la dimensión
 Centros de Costo (`DIMCTC`); la cuenta, el producto y el proveedor no tenían
-distribución predeterminada. Durante el período de pruebas, por decisión del
-usuario, **todas las líneas de `Productos` usan `DIMCTC`, centro 5 al 100 %**,
-incluidos descuentos y ajustes. Esto prevalece temporalmente sobre las
-distribuciones manuales guardadas. La consulta de `CuentaDimension` se conserva
-para detectar si un producto además requiere Bien de Uso (`DIMBU`). Solo esas líneas,
-incluidos sus descuentos y ajustes, agregan `DIMBU`, bien `EPRUEB-001` al 100 %.
-Si no se pueden leer las dimensiones de la cuenta, la vista previa y el envío se
-bloquean en vez de omitir una dimensión requerida.
-`DimensionDistribucion` va dentro de cada producto; con `tipoCalculo: "2"` recibe
-`distribucionItems` con `codigo` y `porcentaje` que sumen 100. Fuente:
+distribución predeterminada. **Regla vigente desde 12-dic-2026:** por decisión del
+usuario, todas las líneas de `Productos`, incluidos descuentos y ajustes, envían
+`"DimensionDistribucion": []`. El centro 5 y el bien de uso de pruebas no se incluyen
+en el JSON. Las distribuciones manuales guardadas se conservan para una configuración
+futura, pero no afectan la vista previa ni el envío. El armado del payload no consulta
+`CuentaDimension` ni bloquea el documento por esa lectura.
+La estructura usada anteriormente se documentó en:
 https://bc.finneg.com/t/como-llamar-un-metodo-post-de-una-transaccion/2907
 Un intento anterior, el 23-sep-2026, fue rechazado y se perdió su mensaje (ver §12).
 
@@ -115,6 +113,7 @@ app/
   finnegans/
     client.py      Cliente de la API de Finnegans. Ver §8.
     catalogo.py    Token por perfil y lectura de producto/list.
+  gdexpress.py     PaginatedSearch, RecoverXML_V2 y RecoverPDF_V2 para recibidos.
   productos.py     Catálogo local, búsqueda y matching de ítems.
   routers/
     documents.py   Todos los /api/* de datos. Exigen sesión.
@@ -146,7 +145,7 @@ GET    /health, /api/version, /api/sesion      públicos
 POST   /api/login, /api/logout
 
 GET    /api/documents                filtros: empresa, estado, tipo, q
-GET    /api/documents/{id}/pdf       representación impresa del SII
+GET    /api/documents/{id}/pdf       PDF del origen del detalle (SII o GDExpress)
 GET    /api/documents/{id}/finnegans el JSON que se enviaría, sin enviarlo
 POST   /api/documents/{id}/send      envía uno
 POST   /api/documents/send           envía la selección  {"ids": [...], "perfil_esperado": "..."}
@@ -156,9 +155,10 @@ PATCH  /api/empresas/{rut}           nombre manual
 POST   /api/empresas/refrescar
 POST   /api/empresas/asegurar       consulta SII solo si el perfil no tiene lista guardada
 POST   /api/sync                     empresa, periodo, meses, con_items,
-                                     reprocesar_items, descargar_pdf
+                                     reprocesar_items, descargar_pdf; GDExpress si tiene tilde
 GET    /api/productos/estado         cantidad local del perfil activo
 POST   /api/productos/sincronizar    trae producto/list de Finnegans
+POST   /api/productos/asegurar?empresa_rut=...  carga catálogo particular si falta
 GET    /api/productos?q=...          búsqueda local por nombre o código
 GET    /api/finnegans/sugerencia-empresa?empresa_rut=...  destino permitido con RUT coincidente
 POST   /api/documents/{id}/productos/preparar   sugiere y asocia coincidencias claras
@@ -167,6 +167,11 @@ GET    /api/documents/{id}/centros-costo          distribución guardada por ít
 PUT    /api/documents/{id}/items/{indice}/centros-costo  códigos y porcentajes
 GET    /api/configuracion/sii/{perfil}/limpieza   alcance de la eliminación
 DELETE /api/configuracion/sii/{perfil}            borra certificado y datos exclusivos
+GET    /api/configuracion/sii/{perfil}/empresas-gdexpress  empresas SII y estado GDExpress
+PUT    /api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}  guarda tilde y AuthKey
+POST   /api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}/revelar  revela AuthKey a admin
+PUT    /api/configuracion/sii/{perfil}/empresas-finnegans/{rut}  guarda base alternativa
+POST   /api/configuracion/sii/{perfil}/empresas-finnegans/{rut}/revelar  revela credencial a admin
 ```
 
 ### Cómo correrlo
@@ -372,17 +377,17 @@ Pesa ~170 KB y no comprime: mil documentos son ~170 MB. Lo decide `PDF_MODO`:
 
 | `PDF_MODO` | Al sincronizar | Al abrirlo |
 |---|---|---|
-| `demanda` (por defecto) | no lo baja | lo trae del SII y lo **deja guardado** |
+| `demanda` (por defecto) | no lo baja | lo trae del origen y lo **deja guardado** |
 | `sincronizacion` | lo baja y guarda | ya está |
 | `nunca` | no lo baja | lo trae y no lo guarda |
 
 `demanda` es el default porque solo ocupa espacio lo que a alguien le interesó abrir.
 Medido: la primera apertura ~10 s, la segunda 0,07 s.
 
-**`demanda` y `nunca` necesitan hablar con el SII en el momento**, así que en serverless
-hay que usar `sincronizacion` o no habrá PDF que mostrar (el endpoint responde 501
-explicándolo). En la API, `tiene_pdf` es "ya está guardado" y `pdf_disponible` es "hay
-PDF, esté guardado o haya que ir a buscarlo".
+**`demanda` y `nunca` necesitan hablar con el origen en el momento**. Para los
+documentos del SII, en serverless hay que usar `sincronizacion` o el PDF no se
+podrá traer (el endpoint responde 501). En la API, `tiene_pdf` es "ya está
+guardado" y `pdf_disponible` es "hay PDF, guardado o recuperable".
 
 ---
 
@@ -409,8 +414,10 @@ URLs, logs o mensajes de error.
   consulta esos detalles con concurrencia acotada y reutiliza el mapa diez minutos por
   perfil y credenciales, pero la vista previa y el envío actuales usan la sucursal
   elegida explícitamente.
-- **Tipo de documento**: lo identifica `TransaccionSubtipoCodigo` (FC, FCEX, NCCPRA…),
-  ver `SUBTIPO_POR_TIPO_SII`. `TransaccionTipoCodigo` es siempre `OPER`.
+- **Tipo de documento**: lo identifica `TransaccionSubtipoCodigo` (FC, FCEX, NCCPRA…). Si
+  el certificado tiene un código predeterminado configurado, se usa ese código en
+  todos sus documentos; si está vacío, se usa `SUBTIPO_POR_TIPO_SII`.
+  `TransaccionTipoCodigo` es siempre `OPER`.
 - **Moneda**: `PES`, no `CLP`. El catálogo tiene las dos; la instancia usa `PES`.
 - `ComprobanteTipoImpositivoCodigo` va en `null` y `CAE` vacío: son campos de AFIP
   argentino que en Chile no se completan.
@@ -418,8 +425,9 @@ URLs, logs o mensajes de error.
 
 **Dos cosas que la documentación no deja ver y un documento real sí:**
 
-- **`Conceptos` es el desglose impositivo** (IVA y base gravada), **no** las líneas de
-  gasto. Leyendo solo la documentación se mapea mal.
+- **Regla vigente:** `Conceptos` se omite del JSON. Históricamente llevaba el
+  desglose impositivo (IVA y base gravada), nunca las líneas de gasto. La conciliación
+  interna sigue usando el IVA del documento SII.
 - **Las líneas van en `Productos`**, con un código del maestro.
 - Cuando el PDF de combustible detalla tasas `IE Base:` e `IE Variable:`, el impuesto
   específico se calcula como cantidad × (base + variable), se redondea al peso y se
@@ -455,14 +463,15 @@ URLs, logs o mensajes de error.
   https://bc.finneg.com/t/como-registrar-una-factura-de-compra-que-contiene-impuestos-internos/5030
   La bandeja guarda por ítem el producto elegido, asociado al perfil activo. La
   previsualización y el envío deben usar ese código, no volver al genérico de
-  `.env`. Cuando hay líneas exentas adicionales, `ConceptoImporteGravado` del
-  concepto exento debe concordar con la suma de `Productos[].ImporteExento`.
+  `.env`. Las líneas exentas adicionales siguen identificadas por
+  `Productos[].ImporteExento`; no se genera un concepto exento.
   `GET /api/documents/{id}/finnegans` responde `Cache-Control: no-store` y el
   frontend pide `cache: "no-store"`: un JSON anterior no debe parecer el actual
   al revisar un error o confirmar un envío.
-- `Conceptos[].ImporteEditable` debe ir en `true` para que Finnegans use el IVA y
-  la base gravada enviados. Su documentación indica que con `false` los recalcula,
-  lo que puede causar el error de importe total contra importe de control. Fuente:
+- Antes de omitir `Conceptos`, `Conceptos[].ImporteEditable` iba en `true`
+  para que Finnegans usara el IVA y la base gravada enviados. Su documentación indica
+  que con `false` los recalcula, lo que puede causar el error de importe total contra
+  importe de control. Fuente:
   https://bc-dev.finneg.com/t/como-realizar-una-integracion-a-traves-de-la-api-de-factura-de-compra/3458
   La propia base de conocimiento describe ese error por diferencias decimales de
   IVA y sugiere desactivar el control en la configuración del tipo de documento:
@@ -471,7 +480,7 @@ URLs, logs o mensajes de error.
   sí quedó registrado tras corregir importes y asignar su Centro de Costo.
 - Los descuentos comprobados se envían como **líneas separadas con `Cantidad: -1`**,
   conservando cantidad y precio originales. Los descuentos por ítem usan el mismo
-  `ProductoCodigo` y Centro de Costo del ítem de origen, y la descripción identifica
+  `ProductoCodigo` del ítem de origen, y la descripción identifica
   el descuento negativo. Los descuentos globales usan
   `FINNEGANS_PRODUCTO_DESCUENTO_AFECTO` o `_EXENTO` según corresponda; los exentos
   llevan `ImporteExento` negativo. Si falta el producto global correspondiente o la
@@ -511,29 +520,29 @@ la base imponible del RCV sigue siendo el dato contable.
 
 ### Parámetros de imputación
 
-Van en `.env` y **no tienen valor por defecto**: elegirlos mal deja asientos mal
-imputados. Si faltan, `construir_payload()` falla con un mensaje claro.
+Los parámetros generales van en `.env`. Workflow y código de tipo de documento
+también pueden definirse por certificado en `secrets/sii_certificados.json`; la
+bandeja los muestra en solo lectura. Si no se configura un workflow para el
+perfil, se usa `FINNEGANS_WORKFLOW`; si no se configura un subtipo, se usa el
+mapeo por tipo SII. Los demás parámetros de imputación no se inventan.
 
 | Variable | Valor hoy | Estado |
 |---|---|---|
-| `FINNEGANS_WORKFLOW` | `CENTRALIZA` | "Compras - CENTRALIZA", activo. **Sin confirmar por el dueño.** |
+| `FINNEGANS_WORKFLOW` | `CENTRALIZA` | Respaldo cuando el certificado no define su propio workflow. |
 | `FINNEGANS_PRODUCTO` | `GTOSGRAL` | "Gastos Generales", genérico. **Sin confirmar.** |
 | `FINNEGANS_PRODUCTO_DESCUENTO_AFECTO` | Según `.env` | Producto de descuento con imputación afecta; obligatorio solo si se detecta un descuento afecto. |
 | `FINNEGANS_PRODUCTO_DESCUENTO_EXENTO` | Vacío | Producto de descuento con imputación exenta; obligatorio solo si se detecta un descuento exento. |
 | `FINNEGANS_PRODUCTO_AJUSTE_EXENTO` | `AACZ-2048` | Gastos Comunes para compensar cargos y ajustes exentos comprobados. |
-| `FINNEGANS_CENTRO_COSTO_PREDETERMINADO` | `5` | Temporalmente inactivo: durante las pruebas todas las líneas usan `DIMCTC`, centro 5 al 100 %. |
+| `FINNEGANS_CENTRO_COSTO_PREDETERMINADO` | `5` | Inactivo: todas las líneas envían `DimensionDistribucion: []`. |
 | `FINNEGANS_CONDICION_PAGO` | `30D` | Del documento de ejemplo. |
 | `FINNEGANS_MONEDA` | `PES` | |
-| `FINNEGANS_CONCEPTO_IVA` / `_EXENTO` | `COMPRA_IVA_19` / `ivacomexe` | |
 
 La vista previa y el envío usan la empresa Finnegans que el usuario selecciona entre
 las permitidas para su certificado activo. El backend vuelve a verificar el permiso
 en cada solicitud; ya no hay un destino fijo de pruebas. Las credenciales de API
-siguen siendo las del certificado activo. Todas las líneas del
-JSON usan además `DIMCTC` con centro 5 al 100 %, aunque la cuenta no lo exija.
-Cuando la cuenta de compra de un producto incluye `DIMBU`, sus líneas agregan
-Bien de Uso `EPRUEB-001` al 100 % junto al centro de costo. La lectura de cuentas
-usa las credenciales Finnegans del certificado activo.
+son las de la empresa SII cuando tiene otra base configurada, o las del
+certificado seleccionado en los demás casos. Todas las líneas del JSON llevan
+`DimensionDistribucion: []`; no se consultan cuentas para asignar dimensiones.
 El antiguo
 `FINNEGANS_EMPRESA_CODIGO` de `.env` no se usa. Los envíos de prueba se reabren con
 `scripts/reabrir_envios.py` tras eliminar el comprobante desde Finnegans; el script
@@ -615,8 +624,9 @@ negrita roja + línea regular en navy).
 **El flujo es: primero la empresa, después consultar sus datos guardados o sincronizar.**
 Al volver a la bandeja o cambiar de empresa, se recuperan desde la base los documentos
 de esa empresa si ya se habían sincronizado; no se vuelve a consultar el SII. Las
-asociaciones de productos se recuperan al abrir cada documento y el catálogo de
-Finnegans sigue asociado al certificado activo, no a la empresa. Si la empresa aún no
+asociaciones de productos se recuperan al abrir cada documento. El catálogo de
+Finnegans sigue asociado al certificado activo, salvo las empresas SII con otra base
+configurada: esas tienen un catálogo y asociaciones separados. Si la empresa aún no
 tiene una sincronización guardada, los KPI muestran "–", no "0": un cero afirmaría
 que no tiene documentos, cuando todavía no se consultó.
 
@@ -778,6 +788,42 @@ las sesiones anteriores de esa cuenta.
   La vista previa fija ese perfil en la confirmación; si cambia antes del envío, el
   backend devuelve 409. `SIIClient` separa cookies y freno de login por perfil;
   no reutilizar sesiones entre perfiles.
+- Una empresa SII puede activar **Usa otra base Finnegans** y guardar Client_ID,
+  Client_Secret, subtipo y workflow propios en el perfil privado. La lista solo
+  muestra indicadores; el secreto se revela a un administrador por petición
+  explícita. Los endpoints de destino consultan `empresaSucursal/list` con las
+  credenciales de la empresa seleccionada. El catálogo de productos, las
+  asociaciones por ítem y los permisos de sucursal usan un contexto local
+  independiente por certificado + empresa SII. El administrador asigna los
+  destinos de esa base por separado a cada usuario. La vista previa y el envío
+  verifican esos permisos y resuelven las credenciales desde el documento, no
+  desde una variable global. Los lotes de envío deben contener una sola empresa
+  SII; al cambiar de empresa la bandeja recarga destinos, catálogo y parámetros.
+  La primera selección de una empresa con otra base sincroniza productos en el
+  contexto determinístico de certificado + empresa SII. Las selecciones siguientes
+  reutilizan esa copia local sin requerir otra tabla de relación. En
+  Equivalencias se elige la empresa SII y se puede resincronizar su catálogo;
+  cada decisión queda en el contexto de esa empresa o del certificado. La grilla
+  muestra solo descripciones aparecidas en documentos de la empresa elegida;
+  conteos, fechas y glosa visible también salen de sus documentos.
+- La integración GDExpress permite marcar **Usa GDExpress** y guardar una
+  `AuthKey` por pareja certificado + empresa SII en el mismo archivo privado
+  `secrets/sii_certificados.json`. La lista de empresas sale de `empresas_perfil`
+  ya consultada: abrir Configuración no provoca un login al SII. El listado solo
+  devuelve indicadores; la clave se revela mediante una acción explícita de
+  administrador y ambas respuestas llevan `Cache-Control: no-store`. Refrescar
+  empresas desde el SII no borra estas opciones. Al sincronizar una empresa
+  marcada, `PaginatedSearch` lista recibidos por `TimeStamp`, `RecoverXML_V2`
+  aporta cabecera e ítems, y `RecoverPDF_V2` trae el PDF al abrirlo o durante
+  la sincronización si `PDF_MODO=sincronizacion`. Se verifica RUT receptor,
+  emisor, tipo, folio y total antes de guardar. Los documentos conservan su
+  estado de envío. Las demás empresas siguen con RCV + Portal FE del SII;
+  GDExpress no abre el navegador SII. `origen_detalle` se deriva del XML guardado
+  (GDExpress) o del código de PDF (SII); así decide de dónde recuperar el PDF
+  sin agregar una columna al esquema y evita parsear un PDF GDExpress como plantilla del SII.
+  `GDEXPRESS_BASE_URL` configura el servicio. HTTP requiere
+  `GDEXPRESS_PERMITIR_HTTP=1` solo en `.env` local: envía AuthKey sin cifrar,
+  por lo que debe reemplazarse por HTTPS cuando GDExpress lo ofrezca.
 - `PORTAL_SIN_LOGIN=1` saltea el login. Para desarrollo: reautenticarse cada 12 horas
   no protege nada cuando el portal escucha en la propia máquina. `sesion_automatica()`
   exige **las tres** condiciones y cada una tapa un agujero distinto: la variable

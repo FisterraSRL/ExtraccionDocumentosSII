@@ -6,11 +6,12 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from typing import Literal
 
 from app.db import get_db, init_db
+from app.config import settings
 from app.models import EmpresaPerfil, EmpresasPerfilEstado, Usuario
 from app.version import __version__
 from app import auth
@@ -79,6 +80,8 @@ class ConfiguracionSII(BaseModel):
     certificado_b64: str = Field(max_length=14 * 1024 * 1024)
     client_id: str = ""
     client_secret: str | None = ""
+    subtipo_codigo: str = Field(default="", max_length=80)
+    workflow_codigo: str = Field(default="", max_length=80)
 
 
 class EdicionConfiguracionSII(BaseModel):
@@ -88,6 +91,8 @@ class EdicionConfiguracionSII(BaseModel):
     certificado_b64: str | None = Field(default=None, max_length=14 * 1024 * 1024)
     client_id: str | None = None
     client_secret: str | None = None
+    subtipo_codigo: str | None = Field(default=None, max_length=80)
+    workflow_codigo: str | None = Field(default=None, max_length=80)
 
 
 class SeleccionCertificado(BaseModel):
@@ -102,6 +107,19 @@ class ConfirmacionEliminacion(BaseModel):
 
 class SolicitudRevelar(BaseModel):
     campo: Literal["password", "client_id", "client_secret"]
+
+
+class ConfiguracionEmpresaGDExpress(BaseModel):
+    usa_gdexpress: bool
+    auth_key: str | None = None
+
+
+class ConfiguracionEmpresaFinnegans(BaseModel):
+    usa_otra_base_finnegans: bool
+    client_id: str | None = None
+    client_secret: str | None = None
+    subtipo_codigo: str | None = None
+    workflow_codigo: str | None = None
 
 
 @app.post("/api/login")
@@ -165,7 +183,8 @@ def guardar_configuracion_sii(datos: ConfiguracionSII, response: Response,
     try:
         response.headers["Cache-Control"] = "no-store"
         resultado = configuracion_sii.guardar(datos.nombre, datos.rut, datos.password, datos.certificado_b64,
-                                              datos.client_id, datos.client_secret)
+                                              datos.client_id, datos.client_secret,
+                                              datos.subtipo_codigo, datos.workflow_codigo)
         if principal.id is not None and resultado.get("activo"):
             usuario = db.get(Usuario, principal.id)
             usuario.perfil_activo = resultado["activo"]
@@ -197,6 +216,120 @@ def detalle_configuracion_sii(perfil: str, response: Response):
     try:
         response.headers["Cache-Control"] = "no-store"
         return configuracion_sii.detalle(perfil)
+    except configuracion_sii.ConfiguracionSIIError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/configuracion/sii/{perfil}/empresas-gdexpress",
+         dependencies=[Depends(auth.requiere_administrador_gestion)])
+def listar_configuracion_gdexpress(perfil: str, response: Response,
+                                   db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        configuradas = configuracion_sii.estado_gdexpress(perfil)
+        finnegans_configuradas = configuracion_sii.estado_finnegans_empresas(perfil)
+    except configuracion_sii.ConfiguracionSIIError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    empresas = usuarios.empresas_sii_del_perfil(db, perfil)
+    en_portal = {
+        fila.empresa_rut: fila.en_portal_fe
+        for fila in db.scalars(select(EmpresaPerfil).where(EmpresaPerfil.perfil_id == perfil))
+    }
+    return {
+        "consultado": db.get(EmpresasPerfilEstado, perfil) is not None,
+        "gdexpress_transporte_seguro": (
+            settings.gdexpress_base_url.startswith("https://") if settings.gdexpress_base_url else None
+        ),
+        "empresas": [
+            {**empresa, "en_portal_fe": en_portal.get(empresa["rut"], False),
+             **configuradas.get(empresa["rut"], {
+                 "usa_gdexpress": False, "auth_key_configurada": False,
+             }), **finnegans_configuradas.get(empresa["rut"], {
+                 "usa_otra_base_finnegans": False,
+                 "client_id_configurado": False, "client_secret_configurado": False,
+                 "subtipo_codigo": "", "workflow_codigo": "",
+             })}
+            for empresa in empresas
+        ],
+    }
+
+
+def _empresa_gdexpress_del_perfil(db: Session, perfil: str, rut: str) -> str:
+    rut_normalizado = rut.strip().upper().replace(".", "")
+    if db.get(EmpresaPerfil, (perfil, rut_normalizado)) is None:
+        raise HTTPException(status_code=404, detail="La empresa no está asociada a este certificado.")
+    return rut_normalizado
+
+
+@app.put("/api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}",
+         dependencies=[Depends(auth.requiere_administrador_gestion)])
+def guardar_configuracion_gdexpress(perfil: str, rut: str,
+                                    datos: ConfiguracionEmpresaGDExpress,
+                                    response: Response, db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    rut = _empresa_gdexpress_del_perfil(db, perfil, rut)
+    try:
+        return configuracion_sii.guardar_gdexpress(
+            perfil, rut, datos.usa_gdexpress, datos.auth_key,
+        )
+    except configuracion_sii.ConfiguracionSIIError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}/revelar",
+          dependencies=[Depends(auth.requiere_administrador_gestion)])
+def revelar_configuracion_gdexpress(perfil: str, rut: str, response: Response,
+                                    db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    rut = _empresa_gdexpress_del_perfil(db, perfil, rut)
+    try:
+        return {"valor": configuracion_sii.revelar_gdexpress(perfil, rut)}
+    except configuracion_sii.ConfiguracionSIIError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.put("/api/configuracion/sii/{perfil}/empresas-finnegans/{rut}",
+         dependencies=[Depends(auth.requiere_administrador_gestion)])
+def guardar_configuracion_empresa_finnegans(perfil: str, rut: str,
+                                            datos: ConfiguracionEmpresaFinnegans,
+                                            response: Response, db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    rut = _empresa_gdexpress_del_perfil(db, perfil, rut)
+    try:
+        anterior = configuracion_sii.contexto_finnegans(perfil, rut)
+        resultado = configuracion_sii.guardar_finnegans_empresa(
+            perfil, rut, datos.usa_otra_base_finnegans, datos.client_id,
+            datos.client_secret, datos.subtipo_codigo, datos.workflow_codigo,
+        )
+        if anterior != perfil and (not datos.usa_otra_base_finnegans
+                                  or datos.client_id is not None
+                                  or datos.client_secret is not None):
+            from sqlalchemy import delete
+            from app.models import (AsociacionItem, DistribucionCentroCosto,
+                                    EquivalenciaProducto, ProductoFinnegans,
+                                    SincronizacionProductos, SugerenciaProducto,
+                                    UsuarioEmpresaFinnegans)
+            for modelo in (AsociacionItem, DistribucionCentroCosto, EquivalenciaProducto,
+                           ProductoFinnegans, SincronizacionProductos, SugerenciaProducto,
+                           UsuarioEmpresaFinnegans):
+                db.execute(delete(modelo).where(modelo.perfil_id == anterior))
+            db.commit()
+        return resultado
+    except configuracion_sii.ConfiguracionSIIError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/configuracion/sii/{perfil}/empresas-finnegans/{rut}/revelar",
+          dependencies=[Depends(auth.requiere_administrador_gestion)])
+def revelar_configuracion_empresa_finnegans(perfil: str, rut: str,
+                                            datos: SolicitudRevelar, response: Response,
+                                            db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    rut = _empresa_gdexpress_del_perfil(db, perfil, rut)
+    try:
+        return {"valor": configuracion_sii.revelar_finnegans_empresa(perfil, rut, datos.campo)}
     except configuracion_sii.ConfiguracionSIIError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -250,7 +383,8 @@ def editar_configuracion_sii(
         response.headers["Cache-Control"] = "no-store"
         rut_anterior = configuracion_sii.detalle(perfil)["rut"]
         resultado = configuracion_sii.editar(perfil, datos.nombre, datos.rut, datos.password,
-                                             datos.certificado_b64, datos.client_id, datos.client_secret)
+                                             datos.certificado_b64, datos.client_id, datos.client_secret,
+                                             datos.subtipo_codigo, datos.workflow_codigo)
         if datos.certificado_b64 or datos.rut.strip().upper() != rut_anterior:
             db.execute(delete(EmpresaPerfil).where(EmpresaPerfil.perfil_id == perfil))
             db.execute(delete(EmpresasPerfilEstado).where(EmpresasPerfilEstado.perfil_id == perfil))
@@ -265,6 +399,12 @@ def editar_configuracion_sii(
 @app.get("/configuracion", include_in_schema=False, dependencies=[Depends(auth.requiere_administrador_gestion)])
 def configuracion() -> FileResponse:
     return FileResponse(STATIC_DIR / "configuracion.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/configuracion/empresas", include_in_schema=False,
+         dependencies=[Depends(auth.requiere_administrador_gestion)])
+def marco_empresas_certificado() -> FileResponse:
+    return FileResponse(STATIC_DIR / "empresas-certificado.html", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/usuarios", include_in_schema=False, dependencies=[Depends(auth.requiere_administrador_gestion)])

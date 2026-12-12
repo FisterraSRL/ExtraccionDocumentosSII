@@ -23,6 +23,11 @@ class Settings:
     sii_cert_password: str | None = os.getenv("SII_CERT_PASSWORD")
     sii_perfil: str | None = os.getenv("SII_PERFIL")
 
+    # GDExpress se usa solo en las empresas marcadas dentro del certificado activo.
+    # La AuthKey permanece en el perfil, nunca en .env ni en respuestas habituales.
+    gdexpress_base_url: str | None = os.getenv("GDEXPRESS_BASE_URL")
+    gdexpress_permitir_http: bool = os.getenv("GDEXPRESS_PERMITIR_HTTP") == "1"
+
     # Finnegans (Teamplace). Client_ID y Client_Secret viven en cada perfil de
     # certificado SII; ninguna llamada al ERP usa credenciales globales de .env.
     finnegans_api_url: str = os.getenv("FINNEGANS_API_URL", "https://api.finneg.com/api")
@@ -46,16 +51,13 @@ class Settings:
     # Elección del usuario: compensar cargos públicos y ajustes exentos identificados
     # en el PDF con una línea negativa del producto Gastos Comunes.
     finnegans_producto_ajuste_exento: str = os.getenv("FINNEGANS_PRODUCTO_AJUSTE_EXENTO", "AACZ-2048")
-    # Reservado para cuando termine la etapa de pruebas. Hoy todas las líneas se
-    # imputan a DIMCTC/5 al 100 % en construir_payload(), sin consultar la cuenta.
+    # Reservado para una configuración futura. El JSON actual envía
+    # DimensionDistribucion vacía en todas las líneas.
     finnegans_centro_costo_predeterminado: str = os.getenv("FINNEGANS_CENTRO_COSTO_PREDETERMINADO", "5")
     # "PES" y no "CLP": aunque el catálogo tiene CLP, la instancia usa PES como moneda
     # local (así viene en el documento real y en MonedaPrincipalCodigo de las empresas).
     finnegans_moneda: str = os.getenv("FINNEGANS_MONEDA", "PES")
     finnegans_condicion_pago: str = os.getenv("FINNEGANS_CONDICION_PAGO", "30D")
-    # Conceptos del desglose impositivo, tal como aparecen en el documento real.
-    finnegans_concepto_iva: str = os.getenv("FINNEGANS_CONCEPTO_IVA", "COMPRA_IVA_19")
-    finnegans_concepto_exento: str = os.getenv("FINNEGANS_CONCEPTO_EXENTO", "ivacomexe")
 
     # App
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///./sii_finnegans.db")

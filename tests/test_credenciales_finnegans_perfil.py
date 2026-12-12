@@ -1,6 +1,9 @@
 """Las consultas y los envíos Finnegans quedan vinculados al certificado elegido."""
 from dataclasses import replace
 from datetime import date
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
 from unittest.mock import patch
 
@@ -47,7 +50,7 @@ def test_credenciales_salen_del_perfil_activo_y_detectan_cambio():
             raise AssertionError("No debe usar el secreto de otro certificado")
 
     with patch.object(
-        configuracion_sii, "credenciales_finnegans_activas",
+        configuracion_sii, "credenciales_finnegans_para_perfil",
         return_value=("perfil-a", "id_a", "clave_a"),
     ) as credenciales:
         cliente = _cliente_finnegans("perfil-a")
@@ -56,13 +59,13 @@ def test_credenciales_salen_del_perfil_activo_y_detectan_cambio():
             "perfil-a", "id_a", "clave_a",
         )
     with patch.object(
-        configuracion_sii, "credenciales_finnegans_activas",
-        side_effect=configuracion_sii.PerfilActivoCambiadoError("Perfil cambiado"),
+        configuracion_sii, "credenciales_finnegans_para_perfil",
+        side_effect=configuracion_sii.ConfiguracionSIIError("Perfil inexistente"),
     ):
         try:
             _cliente_finnegans("perfil-a")
         except HTTPException as exc:
-            assert exc.status_code == 409
+            assert exc.status_code == 503
         else:
             raise AssertionError("El lote no puede enviarse bajo otro perfil")
 
@@ -114,7 +117,8 @@ def test_empresa_destino_seleccionada_es_igual_en_vista_previa_y_envio():
     with patch("app.finnegans.client.settings", configuracion):
         payload = cliente.construir_payload(documento, empresa_codigo="EMPRESA_PERMITIDA")
         resultado = cliente.send_document(documento, empresa_codigo="EMPRESA_PERMITIDA")
-        codigos = {"empresa_codigo": "OTRA_EMPRESA", "workflow_codigo": "OTRO_FLUJO"}
+        codigos = {"empresa_codigo": "OTRA_EMPRESA", "workflow_codigo": "OTRO_FLUJO",
+                   "subtipo_codigo": "FC_ESPECIAL"}
         vista_editada = cliente.construir_payload(documento, **codigos)
         envio_editado = cliente.send_document(documento, **codigos)
     assert payload["EmpresaCodigo"] == "EMPRESA_PERMITIDA"
@@ -125,8 +129,40 @@ def test_empresa_destino_seleccionada_es_igual_en_vista_previa_y_envio():
     assert envio_editado.ok
     assert vista_editada["EmpresaCodigo"] == "OTRA_EMPRESA"
     assert vista_editada["WorkflowCodigo"] == "OTRO_FLUJO"
+    assert vista_editada["TransaccionSubtipoCodigo"] == "FC_ESPECIAL"
+    assert vista_editada["Nombre"] == "FC_ESPECIAL - 123"
     assert enviados[1] == ("POST", "facturaCompra", vista_editada)
     assert consultas == []
+
+
+def test_codigos_predeterminados_se_guardan_por_certificado_y_permiten_fallback():
+    with TemporaryDirectory() as temporal:
+        archivo = Path(temporal) / "sii_certificados.json"
+        archivo.write_text(json.dumps({"activo": "perfil-b", "perfiles": {
+            "perfil-a": {"nombre": "Perfil A", "rut": "00000000-0", "archivo": "ficticio-a.pfx"},
+            "perfil-b": {"nombre": "Perfil B", "rut": "11111111-1", "archivo": "ficticio-b.pfx"},
+        }}), encoding="utf-8")
+        configuracion = replace(settings, finnegans_workflow="FLUJO_GLOBAL")
+        with patch.object(configuracion_sii, "ARCHIVO_PERFILES", archivo), \
+             patch.object(configuracion_sii, "DIRECTORIO_SECRETOS", Path(temporal)), \
+             patch.object(configuracion_sii, "settings", configuracion):
+            assert configuracion_sii.parametros_finnegans_para_perfil("perfil-a") == {
+                "workflow_codigo": "FLUJO_GLOBAL", "subtipo_codigo": "",
+            }
+            detalle = configuracion_sii.editar(
+                "perfil-a", "Perfil A", "00000000-0", None, None, None, None,
+                "FC_ESPECIAL", "FLUJO_A",
+            )
+            assert detalle["subtipo_codigo"] == "FC_ESPECIAL"
+            assert detalle["workflow_codigo"] == "FLUJO_A"
+            assert configuracion_sii.parametros_finnegans_para_perfil("perfil-a") == {
+                "workflow_codigo": "FLUJO_A", "subtipo_codigo": "FC_ESPECIAL",
+            }
+            assert configuracion_sii.parametros_finnegans_para_perfil("perfil-b") == {
+                "workflow_codigo": "FLUJO_GLOBAL", "subtipo_codigo": "",
+            }
+            configuracion_sii.editar("perfil-a", "Perfil A", "00000000-0", None, None, None, None)
+            assert configuracion_sii.detalle("perfil-a")["subtipo_codigo"] == "FC_ESPECIAL"
 
 
 def test_la_misma_empresa_puede_tener_codigo_distinto_en_dos_cuentas():
@@ -188,6 +224,36 @@ def test_un_cambio_de_perfil_corta_el_lote_antes_de_contactar_erp():
                 assert exc.status_code == 409
             else:
                 raise AssertionError("No debe iniciar el lote tras cambiar de certificado")
+            crear_cliente.assert_not_called()
+
+
+def test_cambio_del_subtipo_corta_el_lote_antes_de_contactar_erp():
+    motor = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(motor)
+    with Session(motor, autoflush=False) as db:
+        documento = Documento(
+            empresa_rut="00000000-0", tipo="33", folio=123,
+            proveedor_rut="11111111-1", proveedor_nombre="Prueba",
+            fecha=date(2025, 1, 2), neto=1000, iva=190, exento=0, total=1190,
+        )
+        db.add(documento)
+        db.commit()
+        with patch("app.routers.documents._exigir_documento_permitido"), \
+             patch("app.routers.documents.usuarios.exigir_perfil", return_value="perfil-a"), \
+             patch("app.routers.documents.usuarios.exigir_empresa", return_value="EMPRESA_A"), \
+             patch("app.routers.documents.configuracion_sii.parametros_finnegans_para_perfil",
+                   return_value={"workflow_codigo": "FLUJO_A", "subtipo_codigo": "FC_NUEVO"}), \
+             patch("app.routers.documents._cliente_finnegans") as crear_cliente:
+            try:
+                enviar_seleccion(EnviarLote(
+                    ids=[documento.id], perfil_esperado="perfil-a",
+                    empresa_codigo="EMPRESA_A", workflow_codigo="FLUJO_A",
+                    subtipo_codigo_esperado="FC_ANTERIOR",
+                ), db)
+            except HTTPException as exc:
+                assert exc.status_code == 409
+            else:
+                raise AssertionError("No debe enviar con un subtipo distinto al de la vista previa")
             crear_cliente.assert_not_called()
 
 

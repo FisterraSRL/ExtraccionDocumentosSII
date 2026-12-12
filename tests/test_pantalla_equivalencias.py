@@ -27,6 +27,15 @@ def test_seleccion_y_confirmacion():
             status=200, content_type="text/html",
             body=(Path(__file__).parents[1] / "app" / "static" / "equivalencias.html").read_text(encoding="utf-8"),
         ))
+        pagina.route("**/api/empresas", lambda ruta: ruta.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps([{"rut": "11111111-1", "nombre_mostrado": "Empresa de prueba",
+                              "usa_otra_base_finnegans": False}]),
+        ))
+        pagina.route("**/api/productos/estado?*", lambda ruta: ruta.fulfill(
+            status=200, content_type="application/json",
+            body='{"cantidad":2,"ultima_sincronizacion":"2026-10-01"}',
+        ))
         pagina.route("**/api/equivalencias?*", lambda ruta: ruta.fulfill(
             status=200, content_type="application/json",
             body=json.dumps({"total": 1 if "q=aceite" in ruta.request.url else 2,
@@ -58,7 +67,7 @@ def test_seleccion_y_confirmacion():
         pagina.get_by_role("button", name="Guardar relaciones").click()
         pagina.get_by_text("2 relaciones guardadas correctamente.").wait_for()
         assert len(guardadas) == 1
-        assert guardadas[0] == {"perfil_esperado": "perfil-prueba", "decisiones": [
+        assert guardadas[0] == {"perfil_esperado": "perfil-prueba", "empresa_rut": "11111111-1", "decisiones": [
             {"producto_sii_id": 1, "codigo": "P1", "estado": "confirmado"},
             {"producto_sii_id": 2, "codigo": "P2", "estado": "confirmado"},
         ]}

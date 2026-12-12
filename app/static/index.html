@@ -147,7 +147,8 @@
     text-transform:uppercase;}
   .empresa-bar .campo-encabezado .link-btn{font-size:.76rem;white-space:nowrap;}
   .sincronizacion-fila{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-height:42px;}
-  .parametros-envio{border-top:1px solid rgba(10,47,67,.12);padding-top:16px;}
+  .parametros-envio{grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr));border-top:1px solid rgba(10,47,67,.12);padding-top:16px;}
+  .empresa-bar .campo-bandeja input[readonly]{background:#f5f7f8;color:var(--fs-navy);cursor:default;}
   .empresa-meta{color:#5b6b75;font-size:.84rem;}
   .sugerencia-etiqueta{color:#286b55;font-size:.72rem;font-weight:700;white-space:nowrap;}
   .empresa-aviso{padding:9px 12px;border-radius:9px;
@@ -348,6 +349,8 @@
   }
   .modal-meta{font-size:.83rem; color:var(--fs-steel-deep); display:flex; flex-direction:column; gap:2px; font-weight:600;}
   .modal-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:4px;}
+  .certificados-acciones{flex-wrap:wrap; gap:10px;}
+  .certificados-acciones .btn{flex:1 1 180px; justify-content:center; text-decoration:none;}
   .modal-aviso{
     background:rgba(214,158,46,.12); border:1px solid rgba(214,158,46,.45); border-radius:10px;
     padding:11px 13px; font-size:.84rem; line-height:1.45; color:var(--fs-ink);
@@ -499,7 +502,8 @@
         <div class="empresa-aviso" id="empresaAviso" hidden></div>
         <div class="parametros-envio">
           <div class="campo-bandeja"><div class="campo-encabezado"><label for="empresaDestino">Empresa destino Finnegans</label><span class="sugerencia-etiqueta" id="empresaDestinoSugerencia" hidden>Sugerida</span></div><select id="empresaDestino" required><option value="">Seleccioná una empresa permitida</option></select></div>
-          <div class="campo-bandeja"><div class="campo-encabezado"><label for="workflowCodigo">Workflow</label></div><input id="workflowCodigo" type="text" required autocomplete="off" spellcheck="false"></div>
+          <div class="campo-bandeja"><div class="campo-encabezado"><label for="workflowCodigo">Workflow</label></div><input id="workflowCodigo" type="text" readonly aria-readonly="true" autocomplete="off" spellcheck="false"></div>
+          <div class="campo-bandeja"><div class="campo-encabezado"><label for="subtipoCodigo">Código tipo documento</label></div><input id="subtipoCodigo" type="text" readonly aria-readonly="true" autocomplete="off" spellcheck="false"></div>
         </div>
       </div>
   <div class="kpis">
@@ -639,18 +643,8 @@
     <button class="btn btn-ghost" id="usarCertificadoBtn" type="button">Usar este certificado</button>
     <div class="certificado-estado" id="productosEstado">Consultando productos de Finnegans…</div>
     <button class="btn btn-ghost" id="sincronizarProductosBtn" type="button">Sincronizar productos de Finnegans</button>
-    <details>
-      <summary>Agregar otro certificado</summary>
-      <form class="certificado-form" id="certificadoForm">
-        <label>Nombre para identificarlo<input id="certificadoNombre" required placeholder="Ej.: Administración"></label>
-        <label>RUT del titular<input id="certificadoRut" required placeholder="12345678-9"></label>
-        <label>Archivo .pfx o .p12<input id="certificadoArchivo" type="file" accept=".pfx,.p12,application/x-pkcs12" required></label>
-        <div><label for="certificadoPassword">Contraseña</label><div class="password-control"><input id="certificadoPassword" type="password" required autocomplete="new-password"><button type="button" id="mostrarCertificadoPassword" aria-controls="certificadoPassword" aria-pressed="false">Mostrar</button></div></div>
-        <button class="btn btn-cta" id="guardarCertificadoBtn" type="submit">Guardar y usar certificado</button>
-      </form>
-    </details>
     <div class="modal-error" id="certificadosError" hidden></div>
-    <div class="modal-actions"><a class="link-btn" href="/configuracion">Abrir configuración</a><button class="btn btn-ghost" id="certificadosCerrarBtn" type="button">Cerrar</button></div>
+    <div class="modal-actions certificados-acciones"><a class="btn btn-ghost" href="/configuracion">Abrir configuración</a><button class="btn btn-ghost" id="certificadosCerrarBtn" type="button">Cerrar</button></div>
   </div>
 </div>
 
@@ -709,9 +703,11 @@
   var empresaDestino = document.getElementById("empresaDestino");
   var consultaDestinos = 0;
   var destinosPermitidos = [];
+  var asegurandoCatalogos = new Map();
   var consultaSugerencia = 0;
   var destinoManual = false;
   var workflowCodigo = document.getElementById("workflowCodigo");
+  var subtipoCodigo = document.getElementById("subtipoCodigo");
   var consultaConfirmacion = null;
 
   var tbody = document.getElementById("tbody");
@@ -735,8 +731,6 @@
 
   function cerrarCertificados(){
     document.getElementById("certificadosOverlay").hidden = true;
-    document.getElementById("certificadoPassword").value = "";
-    cambiarVisibilidadPassword("certificadoPassword", "mostrarCertificadoPassword", false);
   }
 
   function mostrarErrorCertificados(texto){
@@ -799,24 +793,48 @@
   }
 
   function cargarEstadoProductos(){
-    return apiFetch("/api/productos/estado", {cache:"no-store"}).then(function(r){
-      var caja = document.getElementById("productosEstado");
+    var rut = empresaActual;
+    var empresa = empresas.find(function(e){ return e.rut === rut; });
+    var particular = !!(empresa && empresa.usa_otra_base_finnegans);
+    var sufijo = rut ? "?empresa_rut=" + encodeURIComponent(rut) : "";
+    var caja = document.getElementById("productosEstado");
+    if(particular) caja.textContent = "Verificando productos de la base particular…";
+    var solicitud = particular && asegurandoCatalogos.get(rut);
+    if(!solicitud){
+      solicitud = apiFetch((particular ? "/api/productos/asegurar" : "/api/productos/estado") + sufijo,
+        particular ? {method:"POST",cache:"no-store"} : {cache:"no-store"});
+      if(particular){
+        asegurandoCatalogos.set(rut, solicitud);
+        var limpiarSolicitud = function(){if(asegurandoCatalogos.get(rut) === solicitud) asegurandoCatalogos.delete(rut)};
+        solicitud.then(limpiarSolicitud,limpiarSolicitud);
+      }
+    }
+    return solicitud.then(function(r){
+      if(rut !== empresaActual) return;
       caja.textContent = r.ok
-        ? (r.data.cantidad + " productos guardados para el certificado activo" +
+        ? (r.data.cantidad + " productos guardados para la base Finnegans seleccionada" +
            (r.data.ultima_sincronizacion ? "." : ". Sincronizá el catálogo para empezar."))
         : (r.data.detail || "No se pudo consultar el catálogo de productos.");
+      if(r.ok && r.data.sincronizado){asociacionesCache.clear();renderTable()}
+      if(!r.ok && particular)showToast(caja.textContent,true);
+    }).catch(function(error){
+      if(rut !== empresaActual)return;
+      caja.textContent = "No se pudo consultar el catálogo de productos.";
+      if(particular)showToast(caja.textContent,true);
     });
   }
 
   function sincronizarProductos(){
+    var rut = empresaActual;
     var boton = document.getElementById("sincronizarProductosBtn");
     var caja = document.getElementById("productosEstado");
     boton.disabled = true;
     caja.textContent = "Trayendo productos de Finnegans…";
-    apiFetch("/api/productos/sincronizar", {method:"POST"}).then(function(r){
+    apiFetch("/api/productos/sincronizar" + (rut ? "?empresa_rut=" + encodeURIComponent(rut) : ""), {method:"POST"}).then(function(r){
       if(!r.ok) throw new Error(r.data.detail || "No se pudo sincronizar productos.");
       asociacionesCache.clear();
-      caja.textContent = r.data.cantidad + " productos guardados para el certificado activo.";
+      if(rut !== empresaActual){cargarEstadoProductos();return}
+      caja.textContent = r.data.cantidad + " productos guardados para la base Finnegans seleccionada.";
       showToast("Catálogo de productos actualizado.");
       renderTable();
     }).catch(function(error){
@@ -850,6 +868,9 @@
     var btn = document.getElementById("syncBtn");
     btn.disabled = !empresaActual;
     btn.title = empresaActual ? "" : "Elegí una empresa primero";
+    var empresa = empresas.find(function(e){ return e.rut === empresaActual; });
+    document.getElementById("syncLabel").textContent = "Sincronizar con " +
+      (empresa && empresa.usa_gdexpress ? "GDExpress" : "SII");
   }
 
   function mostrarLogin(mostrar){
@@ -953,6 +974,7 @@
 
   function loadEmpresas(){
     return apiFetch("/api/empresas", {cache:"no-store"}).then(function(r){
+      var rutAnterior = empresaActual;
       empresas = (r.ok && r.data) ? r.data : [];
       // Si la empresa recordada ya no está, caer en la primera con documentos.
       if(!empresas.some(function(e){ return e.rut === empresaActual; })){
@@ -960,7 +982,9 @@
       }
       renderEmpresas();
       actualizarBotonSync();
-      sugerirDestino();
+      if(rutAnterior !== empresaActual) cargarParametrosEnvio();
+      else sugerirDestino();
+      cargarEstadoProductos();
     });
   }
 
@@ -990,7 +1014,7 @@
     // Sin esto, una empresa fuera del Portal de Facturación se ve como decenas de filas
     // que dicen "sin detalle" sin explicar por qué, y parece que fallara la sincronización.
     var aviso = document.getElementById("empresaAviso");
-    if(actual && actual.en_portal_fe === false){
+    if(actual && actual.en_portal_fe === false && !actual.usa_gdexpress){
       aviso.hidden = false;
       aviso.textContent = "Esta empresa no está registrada en el Portal de Facturación " +
         "Electrónica del SII, que es el único lugar donde están los PDF de los documentos. " +
@@ -1110,14 +1134,13 @@
   }
 
   function pdfHtml(doc){
-    // El PDF es la representación impresa que genera el SII: es la prueba de respaldo
-    // del documento, así que conviene poder abrirlo sin salir del portal.
+    // La representación impresa viene del origen que aportó el detalle del documento.
     if(!doc.pdf_disponible) return "";
     var url = "/api/documents/" + doc.id + "/pdf";
-    // Si no está guardado, la primera apertura va al SII y tarda unos segundos. Se avisa
+    // Si no está guardado, la primera apertura consulta el origen. Se avisa
     // en vez de dejar al usuario mirando un visor en blanco sin saber si se colgó.
     var aviso = doc.tiene_pdf ? "" :
-      "<span class=\"muted small\">se trae del SII al abrirlo</span>";
+      "<span class=\"muted small\">se trae de " + (doc.origen_detalle === "gdexpress" ? "GDExpress" : "SII") + " al abrirlo</span>";
     return "<div class=\"pdf-acciones\">" +
       "<button class=\"link-btn\" data-action=\"ver-pdf\" data-id=\"" + doc.id + "\">Ver documento (PDF)</button>" +
       "<a class=\"link-btn\" href=\"" + url + "\" target=\"_blank\" rel=\"noopener\">Abrir en otra pestaña</a>" +
@@ -1308,12 +1331,16 @@
     if(visible.length === 0){
       var msg;
       if(!sincronizado){
+        var empresa = empresas.find(function(e){ return e.rut === empresaActual; });
+        var origen = empresa && empresa.usa_gdexpress ? "GDExpress" : "SII";
         msg = empresaActual
-          ? "Elegiste una empresa. Apretá \"Sincronizar con SII\" para traer sus documentos."
+          ? "Elegiste una empresa. Apretá \"Sincronizar con " + origen + "\" para traer sus documentos."
           : "Elegí una empresa para empezar.";
       } else {
         msg = docs.length === 0
-          ? "El SII no devolvió documentos para esta empresa en el período consultado."
+          ? (empresas.find(function(e){ return e.rut === empresaActual && e.usa_gdexpress; })
+             ? "GDExpress no devolvió documentos para esta empresa en el período consultado."
+             : "El SII no devolvió documentos para esta empresa en el período consultado.")
           : "No hay documentos que coincidan con los filtros actuales.";
       }
       tbody.innerHTML = "<tr><td colspan=\"7\"><div class=\"empty-state\">" + msg + "</div></td></tr>";
@@ -1440,9 +1467,11 @@
     var btn = document.getElementById("syncBtn");
     var label = document.getElementById("syncLabel");
     var icon = document.getElementById("syncIcon");
+    var empresa = empresas.find(function(e){ return e.rut === empresaActual; });
+    var origen = empresa && empresa.usa_gdexpress ? "GDExpress" : "SII";
     btn.disabled = true;
     icon.innerHTML = "<span class=\"spinner\"></span>";
-    label.textContent = "Sincronizando con SII…";
+    label.textContent = "Sincronizando con " + origen + "…";
 
     apiFetch("/api/sync?con_items=true" + (empresaActual ? "&empresa=" + encodeURIComponent(empresaActual) : ""),
              { method: "POST" }).then(function(r){
@@ -1465,7 +1494,6 @@
         : "Error inesperado en el portal al sincronizar: " + (err && err.message ? err.message : err), true);
     }).then(function(){
       icon.textContent = "↻";
-      label.textContent = "Sincronizar con SII";
       actualizarBotonSync();
     });
   }
@@ -1538,21 +1566,28 @@
 
   function cargarParametrosEnvio(){
     var consulta = ++consultaDestinos;
+    var rut = empresaActual;
+    var sufijo = rut ? "?empresa_rut=" + encodeURIComponent(rut) : "";
     var anterior = empresaDestino.value;
+    workflowCodigo.value = "";
+    subtipoCodigo.value = "Cargando…";
+    subtipoCodigo.dataset.codigo = "";
     consultaSugerencia++;
     destinosPermitidos = [];
     delete empresaDestino.dataset.sugeridaPara;
     document.getElementById("empresaDestinoSugerencia").hidden = true;
     empresaDestino.disabled = true;
     return Promise.all([
-      apiFetch("/api/finnegans/parametros-envio", {cache:"no-store"}),
-      apiFetch("/api/finnegans/empresas-permitidas", {cache:"no-store"})
+      apiFetch("/api/finnegans/parametros-envio" + sufijo, {cache:"no-store"}),
+      apiFetch("/api/finnegans/empresas-permitidas" + sufijo, {cache:"no-store"})
     ]).then(function(respuestas){
       if(consulta !== consultaDestinos) return;
       var parametros = respuestas[0], permitidas = respuestas[1];
-      if(!parametros.ok) throw new Error(parametros.data.detail || "No se pudo consultar el workflow.");
+      if(!parametros.ok) throw new Error(parametros.data.detail || "No se pudieron consultar los parámetros del certificado.");
       workflowCodigo.value = parametros.data.workflow_codigo || "";
       workflowCodigo.defaultValue = workflowCodigo.value;
+      subtipoCodigo.dataset.codigo = parametros.data.subtipo_codigo || "";
+      subtipoCodigo.value = subtipoCodigo.dataset.codigo || "Según tipo SII";
       empresaDestino.replaceChildren();
       var inicial = document.createElement("option");
       inicial.value = "";
@@ -1601,8 +1636,10 @@
     var destino = destinoEnvio();
     if(!destino.empresa_codigo || !destino.workflow_codigo){
       mostrarListadoAmpliado(false);
-      (!destino.empresa_codigo ? empresaDestino : workflowCodigo).focus();
-      showToast("Completá Empresa Destino y Workflow antes de enviar.", true);
+      if(!destino.empresa_codigo) empresaDestino.focus();
+      showToast(!destino.empresa_codigo
+        ? "Seleccioná una empresa destino de Finnegans antes de enviar."
+        : "Configurá el workflow predeterminado del certificado antes de enviar.", true);
       return;
     }
     var suma = elegidos.reduce(function(s, d){ return s + d.total; }, 0);
@@ -1655,6 +1692,10 @@
       }
       if(r.data.EmpresaCodigo !== destino.empresa_codigo || r.data.WorkflowCodigo !== destino.workflow_codigo){
         aviso.textContent = "El destino de la vista previa difiere del solicitado. Volvé a revisar los códigos.";
+        return;
+      }
+      if(subtipoCodigo.dataset.codigo && r.data.TransaccionSubtipoCodigo !== subtipoCodigo.dataset.codigo){
+        aviso.textContent = "Cambió el código de tipo de documento del certificado. Actualizá la bandeja y revisá la vista previa.";
         return;
       }
       destinoConfirmado = destino;
@@ -1763,7 +1804,8 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ids: elegidos.map(function(d){ return d.id; }), perfil_esperado: perfilEnvio,
-        empresa_codigo: destino.empresa_codigo, workflow_codigo: destino.workflow_codigo
+        empresa_codigo: destino.empresa_codigo, workflow_codigo: destino.workflow_codigo,
+        subtipo_codigo_esperado: subtipoCodigo.dataset.codigo || ""
       })
     }).then(function(r){
       if(!r.ok){
@@ -1873,7 +1915,7 @@
         datos && datos.items[indice] ? datos.items[indice].sugerencias : []);
       return;
     }
-    apiFetch("/api/productos?q=" + encodeURIComponent(texto) + "&limite=8").then(function(r){
+    apiFetch("/api/productos?q=" + encodeURIComponent(texto) + "&limite=8&empresa_rut=" + encodeURIComponent(empresaActual)).then(function(r){
       if(!entrada.isConnected || entrada.value.trim() !== texto) return;
       if(!r.ok) throw new Error(r.data.detail || "No se pudo buscar productos.");
       mostrarOpcionesProducto(control, id, indice, r.data.productos || []);
@@ -2042,7 +2084,6 @@
   });
 
   prepararVisibilidadPassword("loginPassword", "mostrarLoginPassword");
-  prepararVisibilidadPassword("certificadoPassword", "mostrarCertificadoPassword");
 
   document.getElementById("certificadosBtn").addEventListener("click", function(){
     document.getElementById("certificadosOverlay").hidden = false;
@@ -2087,50 +2128,13 @@
       .catch(function(error){ mostrarErrorCertificados(error.message); })
       .finally(function(){ boton.disabled = false; });
   });
-  document.getElementById("certificadoForm").addEventListener("submit", function(e){
-    e.preventDefault();
-    var boton = document.getElementById("guardarCertificadoBtn");
-    var archivo = document.getElementById("certificadoArchivo").files[0];
-    boton.disabled = true;
-    mostrarErrorCertificados("");
-    archivo.arrayBuffer().then(function(buffer){
-      var bytes = new Uint8Array(buffer), texto = "";
-      for(var i = 0; i < bytes.length; i += 8192){ texto += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); }
-      return apiFetch("/api/configuracion/sii", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({
-          nombre: document.getElementById("certificadoNombre").value,
-          rut: document.getElementById("certificadoRut").value,
-          password: document.getElementById("certificadoPassword").value,
-          certificado_b64: btoa(texto)
-        })
-      });
-    }).then(function(r){
-      if(!r.ok) throw new Error(r.data.detail || "No se pudo guardar el certificado.");
-      mostrarEstadoCertificados(r.data);
-      cargarPerfilActivo();
-      document.getElementById("certificadoForm").reset();
-      restablecerDestino();
-      cargarParametrosEnvio();
-      empresaActual = "";
-      try { localStorage.removeItem("empresaActual"); } catch(err){}
-      empresas = [];
-      limpiarTableros();
-      return apiFetch("/api/empresas/asegurar", {method:"POST"}).then(function(actualizadas){
-        if(!actualizadas.ok) throw new Error(actualizadas.data.detail || "No se pudieron actualizar las empresas del certificado.");
-        return loadEmpresas();
-      });
-    }).then(function(){ showToast("Certificado agregado y seleccionado."); cerrarCertificados(); })
-      .catch(function(error){ mostrarErrorCertificados(error.message || "No se pudo guardar el certificado."); })
-      .finally(function(){ boton.disabled = false; });
-  });
-
   document.getElementById("empresaSelect").addEventListener("change", function(e){
     restablecerDestino();
     empresaActual = e.target.value;
     try { localStorage.setItem("empresaActual", empresaActual); } catch(err){}
     restaurarBandeja();
-    sugerirDestino();
+    cargarParametrosEnvio();
+    cargarEstadoProductos();
   });
 
   document.getElementById("actualizarEmpresasBtn").addEventListener("click", function(){
@@ -2144,7 +2148,7 @@
       .finally(function(){ boton.disabled = false; });
   });
 
-  [empresaDestino, workflowCodigo].forEach(function(campo){
+  [empresaDestino].forEach(function(campo){
     campo.addEventListener("input", function(){
       if(campo === empresaDestino){
         consultaSugerencia++;

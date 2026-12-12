@@ -67,9 +67,8 @@ def test_ingreso_y_selector_respetan_permisos():
         pagina.locator("#loginBtn").click()
         pagina.locator("#usuariosLink").wait_for(state="visible")
         pagina.locator("#certificadosBtn").click()
-        pagina.get_by_text("Agregar otro certificado").click()
-        pagina.locator("#mostrarCertificadoPassword").click()
-        assert pagina.locator("#certificadoPassword").get_attribute("type") == "text"
+        assert pagina.get_by_text("Agregar otro certificado").count() == 0
+        assert pagina.locator('#certificadosOverlay a[href="/configuracion"]').is_visible()
         pagina.locator("#certificadosCerrarBtn").click()
-        assert pagina.locator("#certificadoPassword").get_attribute("type") == "password"
+        assert pagina.locator("#certificadosOverlay").is_hidden()
         navegador.close()
