@@ -51,6 +51,7 @@ from app.models import (
 from app.config import settings
 from app.descuentos import DescuentoNoConciliado, analizar_descuentos, precios_con_iva_incluido
 from app.gdexpress import GDExpressClient, GDExpressError
+from app import configuracion_gdexpress
 
 log = logging.getLogger(__name__)
 
@@ -444,8 +445,9 @@ def _cliente_gdexpress(perfil: str, rut_empresa: str) -> GDExpressClient:
     if not clave:
         raise HTTPException(status_code=409, detail="GDExpress ya no está activado para esta empresa.")
     try:
-        return GDExpressClient(settings.gdexpress_base_url, clave,
-                               permitir_http=settings.gdexpress_permitir_http)
+        conexion = configuracion_gdexpress.obtener()
+        return GDExpressClient(conexion["url"], clave,
+                               permitir_http=conexion["permitir_http"])
     except GDExpressError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 

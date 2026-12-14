@@ -4,7 +4,7 @@ Todo lo que hace falta para seguir trabajando en este repo sin haber visto las
 conversaciones anteriores. Leelo entero antes de tocar código: hay varias trampas que
 cuestan horas si se descubren solas, y están todas anotadas acá abajo.
 
-Última revisión: **12-dic-2026**. Si encontrás algo que ya no es cierto, corregilo en
+Última revisión: **14-dic-2026**. Si encontrás algo que ya no es cierto, corregilo en
 vez de dejarlo: este archivo solo sirve si se puede confiar en él.
 
 ---
@@ -170,6 +170,8 @@ DELETE /api/configuracion/sii/{perfil}            borra certificado y datos excl
 GET    /api/configuracion/sii/{perfil}/empresas-gdexpress  empresas SII y estado GDExpress
 PUT    /api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}  guarda tilde y AuthKey
 POST   /api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}/revelar  revela AuthKey a admin
+GET    /api/configuracion/gdexpress             conexión global de GDExpress (admin)
+PUT    /api/configuracion/gdexpress             guarda URL y permiso HTTP en secrets/ (admin)
 PUT    /api/configuracion/sii/{perfil}/empresas-finnegans/{rut}  guarda base alternativa
 POST   /api/configuracion/sii/{perfil}/empresas-finnegans/{rut}/revelar  revela credencial a admin
 ```
@@ -821,9 +823,13 @@ las sesiones anteriores de esa cuenta.
   GDExpress no abre el navegador SII. `origen_detalle` se deriva del XML guardado
   (GDExpress) o del código de PDF (SII); así decide de dónde recuperar el PDF
   sin agregar una columna al esquema y evita parsear un PDF GDExpress como plantilla del SII.
-  `GDEXPRESS_BASE_URL` configura el servicio. HTTP requiere
-  `GDEXPRESS_PERMITIR_HTTP=1` solo en `.env` local: envía AuthKey sin cifrar,
-  por lo que debe reemplazarse por HTTPS cuando GDExpress lo ofrezca.
+  La conexión global se configura desde Administración de certificados y se guarda
+  en `secrets/gdexpress_conexion.json`; prevalece sobre `GDEXPRESS_BASE_URL` y
+  `GDEXPRESS_PERMITIR_HTTP` del entorno. Ambos valores de entorno son respaldo si
+  aún no se guardó la conexión. El 14-dic-2026 el usuario autorizó expresamente
+  HTTP también en Donweb porque el proveedor todavía no ofrece HTTPS. El tilde
+  **Autorizar HTTP en este servidor** es obligatorio para guardar esa URL; la
+  AuthKey viaja sin cifrar por la red y se debe preferir HTTPS cuando exista.
 - `PORTAL_SIN_LOGIN=1` saltea el login. Para desarrollo: reautenticarse cada 12 horas
   no protege nada cuando el portal escucha en la propia máquina. `sesion_automatica()`
   exige **las tres** condiciones y cada una tapa un agujero distinto: la variable

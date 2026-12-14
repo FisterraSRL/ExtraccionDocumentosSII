@@ -19,6 +19,8 @@ from app.routers import documents
 from app.routers import productos as productos_router
 from app.routers import equivalencias as equivalencias_router
 from app import configuracion_sii
+from app import configuracion_gdexpress
+from app.gdexpress import GDExpressError
 from app import contexto_usuario
 from app import usuarios
 from app import limpieza_certificados
@@ -112,6 +114,11 @@ class SolicitudRevelar(BaseModel):
 class ConfiguracionEmpresaGDExpress(BaseModel):
     usa_gdexpress: bool
     auth_key: str | None = None
+
+
+class ConexionGDExpress(BaseModel):
+    url: str = Field(max_length=2048)
+    permitir_http: bool = False
 
 
 class ConfiguracionEmpresaFinnegans(BaseModel):
@@ -220,6 +227,26 @@ def detalle_configuracion_sii(perfil: str, response: Response):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.get("/api/configuracion/gdexpress",
+         dependencies=[Depends(auth.requiere_administrador_gestion)])
+def consultar_conexion_gdexpress(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return configuracion_gdexpress.obtener()
+    except GDExpressError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.put("/api/configuracion/gdexpress",
+         dependencies=[Depends(auth.requiere_administrador_gestion)])
+def guardar_conexion_gdexpress(datos: ConexionGDExpress, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return configuracion_gdexpress.guardar(datos.url, datos.permitir_http)
+    except GDExpressError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/api/configuracion/sii/{perfil}/empresas-gdexpress",
          dependencies=[Depends(auth.requiere_administrador_gestion)])
 def listar_configuracion_gdexpress(perfil: str, response: Response,
@@ -235,10 +262,16 @@ def listar_configuracion_gdexpress(perfil: str, response: Response,
         fila.empresa_rut: fila.en_portal_fe
         for fila in db.scalars(select(EmpresaPerfil).where(EmpresaPerfil.perfil_id == perfil))
     }
+    try:
+        conexion = configuracion_gdexpress.obtener()
+    except GDExpressError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    url = conexion["url"]
     return {
         "consultado": db.get(EmpresasPerfilEstado, perfil) is not None,
+        "gdexpress_url_configurada": bool(url.strip()),
         "gdexpress_transporte_seguro": (
-            settings.gdexpress_base_url.startswith("https://") if settings.gdexpress_base_url else None
+            url.lower().startswith("https://") if url else None
         ),
         "empresas": [
             {**empresa, "en_portal_fe": en_portal.get(empresa["rut"], False),

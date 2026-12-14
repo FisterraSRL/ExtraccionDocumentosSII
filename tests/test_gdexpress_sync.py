@@ -5,12 +5,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
+import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app import configuracion_sii
 from app.db import Base
-from app.gdexpress import GDExpressClient
+from app.gdexpress import GDExpressClient, GDExpressError
 from app.models import (AparicionProductoSII, Documento, Empresa, EmpresaPerfil,
                         EmpresasPerfilEstado, EstadoDocumento, ProductoSII)
 from app.routers import documents
@@ -20,6 +21,11 @@ def _respuesta(**campos):
     return ET.fromstring("<Response><Result>0</Result>" + "".join(
         f"<{nombre}>{valor}</{nombre}>" for nombre, valor in campos.items()
     ) + "</Response>")
+
+
+def test_url_base_ausente_indica_que_falta_configuracion_del_servidor():
+    with pytest.raises(GDExpressError, match="URL base de GDExpress"):
+        GDExpressClient(None, "CLAVE_FICTICIA")
 
 
 def test_cliente_gdexpress_busca_detalle_y_pdf():

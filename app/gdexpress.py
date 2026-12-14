@@ -81,17 +81,32 @@ def _fecha(texto: str) -> date:
         raise GDExpressError("GDExpress devolvió una fecha inválida.") from exc
 
 
+def validar_url(base_url: str | None, *, permitir_http: bool = False) -> str:
+    """Valida el destino sin consultar la red ni exponerlo en errores."""
+    limpia = (base_url or "").strip()
+    if not limpia:
+        raise GDExpressError("Este servidor no tiene configurada la URL base de GDExpress.")
+    if any(caracter.isspace() for caracter in limpia) or "?" in limpia or "#" in limpia:
+        raise GDExpressError("Configurá una URL base válida de GDExpress.")
+    try:
+        url = urlsplit(limpia)
+        _ = url.port
+    except ValueError as exc:
+        raise GDExpressError("Configurá una URL base válida de GDExpress.") from exc
+    if (url.scheme not in {"https", "http"} or not url.netloc or not url.hostname
+            or url.username or url.password or url.query or url.fragment):
+        raise GDExpressError("Configurá una URL base válida de GDExpress.")
+    if url.scheme == "http" and not permitir_http:
+        raise GDExpressError("La URL de GDExpress usa HTTP. Autorizá su uso explícitamente en Configuración.")
+    return limpia.rstrip("/")
+
+
 class GDExpressClient:
     def __init__(self, base_url: str | None, auth_key: str, *, permitir_http: bool = False):
-        url = urlsplit((base_url or "").strip())
-        if (url.scheme not in {"https", "http"} or not url.netloc or url.username or url.password
-                or url.query or url.fragment):
-            raise GDExpressError("Configurá una URL base válida de GDExpress.")
-        if url.scheme == "http" and not permitir_http:
-            raise GDExpressError("La URL de GDExpress usa HTTP. Habilitá su uso local explícitamente.")
+        limpia = validar_url(base_url, permitir_http=permitir_http)
         if not auth_key or "\n" in auth_key or "\r" in auth_key:
             raise GDExpressError("Configurá la AuthKey de GDExpress para esta empresa.")
-        self.base_url = (base_url or "").rstrip("/")
+        self.base_url = limpia
         self._sesion = requests.Session()
         self._sesion.trust_env = False
         self._sesion.headers.update({"AuthKey": auth_key, "Accept": "application/xml"})
