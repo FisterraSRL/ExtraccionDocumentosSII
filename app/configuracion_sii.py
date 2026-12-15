@@ -173,6 +173,7 @@ def detalle(identificador: str) -> dict:
         "client_secret_configurado": bool(perfil.get("client_secret")),
         "subtipo_codigo": perfil.get("finnegans_subtipo_codigo", ""),
         "workflow_codigo": perfil.get("finnegans_workflow_codigo", ""),
+        "condicion_pago_codigo": perfil.get("finnegans_condicion_pago_codigo", ""),
         "activo": estado()["activo"] == identificador,
         **_vigencia(perfil),
     }
@@ -197,6 +198,9 @@ def parametros_finnegans_para_perfil(identificador: str) -> dict[str, str]:
     return {
         "workflow_codigo": perfil.get("finnegans_workflow_codigo") or settings.finnegans_workflow or "",
         "subtipo_codigo": perfil.get("finnegans_subtipo_codigo") or "",
+        "condicion_pago_codigo": (
+            perfil.get("finnegans_condicion_pago_codigo") or settings.finnegans_condicion_pago
+        ),
     }
 
 
@@ -247,7 +251,7 @@ def guardar_finnegans_empresa(identificador: str, rut: str, usar: bool,
         actualizado["subtipo_codigo"] = _codigo_finnegans(subtipo_codigo, "Código tipo de documento")
     if workflow_codigo is not None:
         actualizado["workflow_codigo"] = _codigo_finnegans(workflow_codigo, "Workflow")
-    if condicion_pago_codigo is not None:
+    if usar and condicion_pago_codigo is not None:
         actualizado["condicion_pago_codigo"] = _codigo_finnegans(
             condicion_pago_codigo, "Código de condición de pago",
         )
@@ -288,12 +292,12 @@ def credenciales_finnegans_para_empresa(identificador: str, rut: str) -> tuple[s
 def parametros_finnegans_para_empresa(identificador: str, rut: str) -> dict[str, str]:
     parametros = parametros_finnegans_para_perfil(identificador)
     configuracion = _finnegans_empresa(identificador, rut)
-    parametros["condicion_pago_codigo"] = (
-        configuracion.get("condicion_pago_codigo") or settings.finnegans_condicion_pago
-    )
     if configuracion.get("usa_otra_base"):
         parametros["workflow_codigo"] = configuracion.get("workflow_codigo") or parametros["workflow_codigo"]
         parametros["subtipo_codigo"] = configuracion.get("subtipo_codigo") or parametros["subtipo_codigo"]
+        parametros["condicion_pago_codigo"] = (
+            configuracion.get("condicion_pago_codigo") or parametros["condicion_pago_codigo"]
+        )
     return parametros
 
 
@@ -563,7 +567,8 @@ def _escribir_env(valores: dict[str, str]) -> None:
 
 def guardar(nombre: str, rut: str, password: str, certificado_b64: str,
             client_id: str = "", client_secret: str | None = "",
-            subtipo_codigo: str = "", workflow_codigo: str = "") -> dict:
+            subtipo_codigo: str = "", workflow_codigo: str = "",
+            condicion_pago_codigo: str = "") -> dict:
     try:
         contenido = base64.b64decode(certificado_b64, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -574,6 +579,7 @@ def guardar(nombre: str, rut: str, password: str, certificado_b64: str,
         raise ConfiguracionSIIError("Dale un nombre para distinguir este certificado.")
     subtipo = _codigo_finnegans(subtipo_codigo, "Código tipo de documento")
     workflow = _codigo_finnegans(workflow_codigo, "Workflow")
+    condicion_pago = _codigo_finnegans(condicion_pago_codigo, "Código de condición de pago")
     datos = _leer_perfiles()
     huella = _huella(contenido)
     for perfil in datos["perfiles"].values():
@@ -599,7 +605,8 @@ def guardar(nombre: str, rut: str, password: str, certificado_b64: str,
                                               "huella": huella, "client_id": client_id.strip(),
                                               "client_secret": client_secret,
                                               "finnegans_subtipo_codigo": subtipo,
-                                              "finnegans_workflow_codigo": workflow}
+                                              "finnegans_workflow_codigo": workflow,
+                                              "finnegans_condicion_pago_codigo": condicion_pago}
         _activar(identificador, datos)
     except Exception as exc:
         Path(temporal).unlink(missing_ok=True)
@@ -614,7 +621,7 @@ def guardar(nombre: str, rut: str, password: str, certificado_b64: str,
 def editar(identificador: str, nombre: str, rut: str, password: str | None,
            certificado_b64: str | None, client_id: str | None,
            client_secret: str | None, subtipo_codigo: str | None = None,
-           workflow_codigo: str | None = None) -> dict:
+           workflow_codigo: str | None = None, condicion_pago_codigo: str | None = None) -> dict:
     """Actualiza un perfil; los secretos omitidos se conservan sin devolverlos."""
     datos = _leer_perfiles()
     perfil = datos["perfiles"].get(identificador)
@@ -628,6 +635,7 @@ def editar(identificador: str, nombre: str, rut: str, password: str | None,
         raise ConfiguracionSIIError("Ingresá un RUT válido, por ejemplo 12345678-9.")
     subtipo_nuevo = _codigo_finnegans(subtipo_codigo, "Código tipo de documento")
     workflow_nuevo = _codigo_finnegans(workflow_codigo, "Workflow")
+    condicion_pago_nueva = _codigo_finnegans(condicion_pago_codigo, "Código de condición de pago")
 
     contenido = None
     if certificado_b64:
@@ -675,6 +683,8 @@ def editar(identificador: str, nombre: str, rut: str, password: str | None,
         perfil["finnegans_subtipo_codigo"] = subtipo_nuevo
     if workflow_codigo is not None:
         perfil["finnegans_workflow_codigo"] = workflow_nuevo
+    if condicion_pago_codigo is not None:
+        perfil["finnegans_condicion_pago_codigo"] = condicion_pago_nueva
     if datos.get("activo") == identificador:
         _activar(identificador, datos)
     else:

@@ -152,18 +152,22 @@ def test_codigos_predeterminados_se_guardan_por_certificado_y_permiten_fallback(
              patch.object(configuracion_sii, "settings", configuracion):
             assert configuracion_sii.parametros_finnegans_para_perfil("perfil-a") == {
                 "workflow_codigo": "FLUJO_GLOBAL", "subtipo_codigo": "",
+                "condicion_pago_codigo": configuracion_sii.settings.finnegans_condicion_pago,
             }
             detalle = configuracion_sii.editar(
                 "perfil-a", "Perfil A", "00000000-0", None, None, None, None,
-                "FC_ESPECIAL", "FLUJO_A",
+                "FC_ESPECIAL", "FLUJO_A", condicion_pago_codigo=" 15D ",
             )
             assert detalle["subtipo_codigo"] == "FC_ESPECIAL"
             assert detalle["workflow_codigo"] == "FLUJO_A"
+            assert detalle["condicion_pago_codigo"] == "15D"
             assert configuracion_sii.parametros_finnegans_para_perfil("perfil-a") == {
                 "workflow_codigo": "FLUJO_A", "subtipo_codigo": "FC_ESPECIAL",
+                "condicion_pago_codigo": "15D",
             }
             assert configuracion_sii.parametros_finnegans_para_perfil("perfil-b") == {
                 "workflow_codigo": "FLUJO_GLOBAL", "subtipo_codigo": "",
+                "condicion_pago_codigo": configuracion_sii.settings.finnegans_condicion_pago,
             }
             configuracion_sii.editar("perfil-a", "Perfil A", "00000000-0", None, None, None, None)
             assert configuracion_sii.detalle("perfil-a")["subtipo_codigo"] == "FC_ESPECIAL"

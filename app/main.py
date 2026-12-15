@@ -83,6 +83,7 @@ class ConfiguracionSII(BaseModel):
     client_secret: str | None = ""
     subtipo_codigo: str = Field(default="", max_length=80)
     workflow_codigo: str = Field(default="", max_length=80)
+    condicion_pago_codigo: str = Field(default="", max_length=80)
 
 
 class EdicionConfiguracionSII(BaseModel):
@@ -94,6 +95,7 @@ class EdicionConfiguracionSII(BaseModel):
     client_secret: str | None = None
     subtipo_codigo: str | None = Field(default=None, max_length=80)
     workflow_codigo: str | None = Field(default=None, max_length=80)
+    condicion_pago_codigo: str | None = Field(default=None, max_length=80)
 
 
 class SeleccionCertificado(BaseModel):
@@ -188,7 +190,8 @@ def guardar_configuracion_sii(datos: ConfiguracionSII, response: Response,
         response.headers["Cache-Control"] = "no-store"
         resultado = configuracion_sii.guardar(datos.nombre, datos.rut, datos.password, datos.certificado_b64,
                                               datos.client_id, datos.client_secret,
-                                              datos.subtipo_codigo, datos.workflow_codigo)
+                                              datos.subtipo_codigo, datos.workflow_codigo,
+                                              condicion_pago_codigo=datos.condicion_pago_codigo)
         if principal.id is not None and resultado.get("activo"):
             usuario = db.get(Usuario, principal.id)
             usuario.perfil_activo = resultado["activo"]
@@ -388,7 +391,8 @@ def editar_configuracion_sii(
         rut_anterior = configuracion_sii.detalle(perfil)["rut"]
         resultado = configuracion_sii.editar(perfil, datos.nombre, datos.rut, datos.password,
                                              datos.certificado_b64, datos.client_id, datos.client_secret,
-                                             datos.subtipo_codigo, datos.workflow_codigo)
+                                             datos.subtipo_codigo, datos.workflow_codigo,
+                                             condicion_pago_codigo=datos.condicion_pago_codigo)
         if datos.certificado_b64 or datos.rut.strip().upper() != rut_anterior:
             db.execute(delete(EmpresaPerfil).where(EmpresaPerfil.perfil_id == perfil))
             db.execute(delete(EmpresasPerfilEstado).where(EmpresasPerfilEstado.perfil_id == perfil))

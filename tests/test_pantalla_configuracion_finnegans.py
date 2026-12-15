@@ -22,7 +22,7 @@ def test_configurar_base_finnegans_de_empresa_y_revelar_solo_a_pedido():
         elif path == "/api/configuracion/sii/perfil-test":
             datos = {"nombre": "Certificado de prueba", "rut": "00000000-0",
                      "certificado_configurado": True, "subtipo_codigo": "FC",
-                     "workflow_codigo": "FLUJO"}
+                     "workflow_codigo": "FLUJO", "condicion_pago_codigo": "30D"}
         elif path == "/api/configuracion/sii/perfil-test/empresas-gdexpress":
             datos = {"consultado": True, "empresas": [
                 {"rut": "11111111-1", "nombre": "Empresa ficticia", "en_portal_fe": True,
@@ -63,10 +63,12 @@ def test_configurar_base_finnegans_de_empresa_y_revelar_solo_a_pedido():
         assert "secreto-ficticio" not in fila.inner_text()
         assert revelados == []
         condicion = fila.get_by_label("Código de condición de pago")
-        expect(condicion).to_be_visible()
+        expect(pagina.get_by_label("Código de condición de pago predeterminado")).to_have_value("30D")
+        expect(condicion).to_be_hidden()
         expect(fila.locator(".fin-workflow")).to_be_hidden()
 
         fila.locator(".fin-check").check()
+        expect(condicion).to_be_visible()
         fila.locator(".fin-client-id").fill("id-ficticio")
         fila.locator(".fin-client-secret").fill("secreto-ficticio")
         fila.locator(".fin-subtipo").fill("FCALT")
@@ -87,4 +89,6 @@ def test_configurar_base_finnegans_de_empresa_y_revelar_solo_a_pedido():
         assert revelados == ["client_secret"]
         fila.locator(".fin-mostrar-secret").click()
         expect(fila.locator(".fin-client-secret")).to_have_value("")
+        fila.locator(".fin-check").uncheck()
+        expect(condicion).to_be_hidden()
         navegador.close()

@@ -16,6 +16,7 @@
 <label class="campo">Client_Secret<div class="secreto"><input id="clientSecret" type="password" autocomplete="new-password"><button class="mostrar" id="mostrarClientSecret" type="button">Mostrar</button></div><span class="ayuda" id="secretAyuda"></span></label>
 <label class="campo">Código tipo documento predeterminado<input id="subtipoDefecto" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Ej.: FC"><span class="ayuda">Un código cargado se aplica a todos los documentos de este certificado. Vacío conserva el código según el tipo SII.</span></label>
 <label class="campo">Workflow predeterminado<input id="workflowDefecto" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Ej.: CENTRALIZA"><span class="ayuda">Si queda vacío, se usa el workflow general. Un código cargado se aplica a todos los documentos de este certificado.</span></label>
+<label class="campo">Código de condición de pago predeterminado<input id="condicionPagoDefecto" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Vacío: valor general"><span class="ayuda">Se usa salvo que la empresa tenga otra base Finnegans activa con su propio código.</span></label>
 </div><div class="acciones"><button class="btn primario" id="guardar">Guardar cambios</button><button class="btn secundario" id="activar" type="button">Usar este certificado</button><button class="btn peligro" id="eliminar" type="button" hidden>Eliminar certificado y facturas</button></div></form><p id="mensaje" class="mensaje" hidden></p></section></div>
 <section class="card gd-panel" id="gdPanel" hidden><div class="gd-cabecera"><div><h2>Empresas del certificado</h2><p>Marcá las empresas que buscarán folios, ítems y PDF en GDExpress al sincronizar.</p></div><input class="buscar-lista gd-buscar" id="buscarEmpresasGD" type="search" placeholder="Buscar empresa o RUT" aria-label="Buscar empresa del certificado"></div><p class="estado" id="gdEstado">Cargando empresas…</p><iframe class="gd-marco" id="gdFrame" src="/configuracion/empresas" title="Empresas asociadas al certificado"></iframe></section></main>
 <script>
@@ -86,14 +87,14 @@ function filaEmpresaGD(empresa,perfil){
       '<label>AuthKey<div class="secreto"><input type="password" autocomplete="new-password" class="gd-clave" placeholder="********"><button type="button" class="mostrar gd-mostrar">Mostrar</button></div></label>'+
       '<button type="button" class="btn secundario gd-guardar">Guardar GDExpress</button></div>'+
     '<button type="button" class="btn secundario gd-guardar gd-guardar-apagado" hidden>Guardar cambio GDExpress</button><p class="gd-mensaje" aria-live="polite"></p>'+
-    '<div class="fin-auth"><div class="fin-base-alternativa" hidden>'+
+    '<div class="fin-auth" hidden>'+
       '<label>Client_ID<div class="secreto"><input type="password" class="fin-client-id" autocomplete="new-password" placeholder="********"><button type="button" class="mostrar fin-mostrar-id">Mostrar</button></div></label>'+
       '<label>Client_Secret<div class="secreto"><input type="password" class="fin-client-secret" autocomplete="new-password" placeholder="********"><button type="button" class="mostrar fin-mostrar-secret">Mostrar</button></div></label>'+
       '<label>Código tipo documento<input type="text" class="fin-subtipo" maxlength="80" placeholder="Vacío: valor del certificado"></label>'+
       '<label>Workflow<input type="text" class="fin-workflow" maxlength="80" placeholder="Vacío: valor del certificado"></label>'+
-    '</div>'+
-    '<label>Código de condición de pago<input type="text" class="fin-condicion-pago" maxlength="80" placeholder="Vacío: valor general"></label>'+
+    '<label>Código de condición de pago<input type="text" class="fin-condicion-pago" maxlength="80" placeholder="Vacío: valor del certificado"></label>'+
     '<button type="button" class="btn secundario fin-guardar">Guardar configuración Finnegans</button></div>'+
+    '<button type="button" class="btn secundario fin-guardar-apagado" hidden>Guardar cambio Finnegans</button>'+
     '<p class="fin-mensaje" aria-live="polite"></p>';
   const check=fila.querySelector('.gd-check'),campo=fila.querySelector('.gd-auth'),clave=fila.querySelector('.gd-clave');
   const url=fila.querySelector('.gd-url'),http=fila.querySelector('.gd-http');
@@ -146,11 +147,11 @@ function filaEmpresaGD(empresa,perfil){
     finally{boton.disabled=false}
   }
   guardar.onclick=guardarFila;guardarApagado.onclick=guardarFila;
-  const finCheck=fila.querySelector('.fin-check'),finCampos=fila.querySelector('.fin-base-alternativa');
+  const finCheck=fila.querySelector('.fin-check'),finCampos=fila.querySelector('.fin-auth');
   const finId=fila.querySelector('.fin-client-id'),finSecret=fila.querySelector('.fin-client-secret');
   const finSubtipo=fila.querySelector('.fin-subtipo'),finWorkflow=fila.querySelector('.fin-workflow');
   const finCondicionPago=fila.querySelector('.fin-condicion-pago');
-  const finGuardar=fila.querySelector('.fin-guardar');
+  const finGuardar=fila.querySelector('.fin-guardar'),finApagado=fila.querySelector('.fin-guardar-apagado');
   const finMensaje=fila.querySelector('.fin-mensaje');
   const secretos=[
     {entrada:finId,boton:fila.querySelector('.fin-mostrar-id'),campo:'client_id',configurado:'client_id_configurado',editado:false,revelado:false},
@@ -164,7 +165,11 @@ function filaEmpresaGD(empresa,perfil){
   finCheck.checked=Boolean(empresa.usa_otra_base_finnegans);
   finSubtipo.value=empresa.subtipo_codigo||'';finWorkflow.value=empresa.workflow_codigo||'';
   finCondicionPago.value=empresa.condicion_pago_codigo||'';
-  function actualizarFin(){finCampos.hidden=!finCheck.checked;ocultarFin();finMensaje.textContent=''}
+  function actualizarFin(){
+    finCampos.hidden=!finCheck.checked;
+    finApagado.hidden=finCheck.checked||!empresa.usa_otra_base_finnegans;
+    ocultarFin();finMensaje.textContent='';
+  }
   finCheck.onchange=actualizarFin;actualizarFin();
   secretos.forEach(secreto=>{
     secreto.entrada.placeholder=empresa[secreto.configurado]?'********':'Ingresá '+secreto.campo;
@@ -184,7 +189,8 @@ function filaEmpresaGD(empresa,perfil){
     };
   });
   async function guardarFinnegans(){
-    finGuardar.disabled=true;
+    const boton=finCheck.checked?finGuardar:finApagado;
+    boton.disabled=true;
     finMensaje.textContent='';finMensaje.className='fin-mensaje';
     try{
       const resultado=await api('/api/configuracion/sii/'+encodeURIComponent(perfil)+'/empresas-finnegans/'+encodeURIComponent(empresa.rut),{
@@ -193,7 +199,7 @@ function filaEmpresaGD(empresa,perfil){
           client_id:secretos[0].editado?finId.value:null,
           client_secret:secretos[1].editado?finSecret.value:null,
           subtipo_codigo:finSubtipo.value,workflow_codigo:finWorkflow.value,
-          condicion_pago_codigo:finCondicionPago.value
+          condicion_pago_codigo:finCheck.checked?finCondicionPago.value:null
         })
       });
       if(actual!==perfil)return;
@@ -206,9 +212,9 @@ function filaEmpresaGD(empresa,perfil){
       actualizarFin();finMensaje.textContent='Configuración Finnegans guardada.';
       finMensaje.className='fin-mensaje ok';
     }catch(error){finMensaje.textContent=error.message;finMensaje.className='fin-mensaje error'}
-    finally{finGuardar.disabled=false}
+    finally{boton.disabled=false}
   }
-  finGuardar.onclick=guardarFinnegans;
+  finGuardar.onclick=guardarFinnegans;finApagado.onclick=guardarFinnegans;
   return fila;
 }
 async function cargarEmpresasGD(perfil){
@@ -286,6 +292,7 @@ async function cargar(id){
     prepararCampo('clientSecret',p.client_secret_configurado);
     $('subtipoDefecto').value=p.subtipo_codigo||'';
     $('workflowDefecto').value=p.workflow_codigo||'';
+    $('condicionPagoDefecto').value=p.condicion_pago_codigo||'';
     $('archivoAyuda').textContent=p.certificado_vencido
       ?'Certificado vencido el '+p.certificado_vigente_hasta+'. Cargá uno renovado para poder usar este perfil.'
       :p.certificado_aun_no_vigente?'Este certificado todavía no está vigente.'
@@ -360,7 +367,8 @@ $('form').onsubmit=async e=>{
       client_id:nuevo?$('clientId').value:valorEditado('clientId'),
       client_secret:nuevo?$('clientSecret').value:valorEditado('clientSecret'),
       subtipo_codigo:$('subtipoDefecto').value,
-      workflow_codigo:$('workflowDefecto').value};
+      workflow_codigo:$('workflowDefecto').value,
+      condicion_pago_codigo:$('condicionPagoDefecto').value};
     const perfilGuardado=actual;
     const url=nuevo?'/api/configuracion/sii':'/api/configuracion/sii/'+encodeURIComponent(actual);
     const resultado=await api(url,{method:nuevo?'POST':'PATCH',

@@ -51,28 +51,36 @@ def test_credenciales_y_parametros_se_resuelven_por_empresa_sii():
         assert "secreto-alterno" not in str(estado)
 
 
-def test_condicion_pago_propia_con_base_compartida_y_retorno_al_default():
+def test_condicion_pago_solo_se_sobrescribe_con_base_alternativa_activa():
     perfiles = _perfiles()
     perfil = "certificado-prueba"
-    empresa = "22222222-2"
+    empresa = "11111111-1"
+    perfiles["perfiles"][perfil]["finnegans_condicion_pago_codigo"] = "30D"
     with patch.object(configuracion_sii, "_leer_perfiles", return_value=perfiles), \
          patch.object(configuracion_sii, "_escribir_perfiles"):
         guardada = configuracion_sii.guardar_finnegans_empresa(
-            perfil, empresa, False, condicion_pago_codigo=" CONTADO ",
+            perfil, empresa, True, condicion_pago_codigo=" CONTADO ",
         )
         assert guardada["condicion_pago_codigo"] == "CONTADO"
-        assert configuracion_sii.contexto_finnegans(perfil, empresa) == perfil
         assert configuracion_sii.parametros_finnegans_para_empresa(
             perfil, empresa
         )["condicion_pago_codigo"] == "CONTADO"
         assert configuracion_sii.parametros_finnegans_para_empresa(
-            perfil, "11111111-1"
-        )["condicion_pago_codigo"] == configuracion_sii.settings.finnegans_condicion_pago
+            perfil, "22222222-2"
+        )["condicion_pago_codigo"] == "30D"
 
-        configuracion_sii.guardar_finnegans_empresa(perfil, empresa, False, condicion_pago_codigo="")
+        desactivada = configuracion_sii.guardar_finnegans_empresa(
+            perfil, empresa, False, condicion_pago_codigo="IGNORAR",
+        )
+        assert desactivada["condicion_pago_codigo"] == "CONTADO"
         assert configuracion_sii.parametros_finnegans_para_empresa(
             perfil, empresa
-        )["condicion_pago_codigo"] == configuracion_sii.settings.finnegans_condicion_pago
+        )["condicion_pago_codigo"] == "30D"
+
+        configuracion_sii.guardar_finnegans_empresa(perfil, empresa, True, condicion_pago_codigo="")
+        assert configuracion_sii.parametros_finnegans_para_empresa(
+            perfil, empresa
+        )["condicion_pago_codigo"] == "30D"
 
 
 def test_destinos_alternos_exigen_asignacion_independiente():

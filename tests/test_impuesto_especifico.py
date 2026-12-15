@@ -346,12 +346,14 @@ def test_vista_previa_informa_el_ajuste_sin_alterar_el_json():
          patch("app.routers.documents.usuarios.exigir_perfil", return_value="perfil-prueba"), \
          patch("app.routers.documents.usuarios.exigir_empresa", return_value="EMPRESA_PRUEBA"), \
          patch("app.routers.documents.configuracion_sii.parametros_finnegans_para_perfil",
-               return_value={"workflow_codigo": "FLUJO_PRUEBA", "subtipo_codigo": "FC_ESPECIAL"}), \
+               return_value={"workflow_codigo": "FLUJO_PRUEBA", "subtipo_codigo": "FC_ESPECIAL",
+                             "condicion_pago_codigo": "15D"}), \
          patch("app.routers.documents._codigos_seleccionados", return_value={}), \
          patch("app.routers.documents._centros_seleccionados", return_value={}), \
          patch("app.routers.documents._productos_con_centro_requerido", return_value=set()), \
          patch("app.routers.documents._descuento_global", return_value=None):
         payload = previsualizar_documento(1, respuesta, BasePrueba(), empresa_codigo="EMPRESA_PRUEBA")
+    assert payload["CondicionPagoCodigo"] == "15D"
     assert respuesta.headers["X-Ajuste-Importe-Exento"] == "436"
     assert respuesta.headers["Cache-Control"] == "no-store"
     assert "X-Ajuste-Importe-Exento" not in payload
