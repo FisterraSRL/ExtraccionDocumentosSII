@@ -141,7 +141,7 @@
   .campo-bandeja{display:flex;flex-direction:column;gap:7px;min-width:0;}
   .campo-encabezado{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:24px;}
   .empresa-bar .campo-bandeja select,.empresa-bar .campo-bandeja input{width:100%;min-width:0;height:42px;box-sizing:border-box;padding:8px 11px;border:1px solid rgba(10,47,67,.22);border-radius:9px;font:500 .86rem var(--fs-font);color:var(--fs-ink);background:#fff;}
-  .empresa-bar #syncBtn:disabled{opacity:.45;cursor:not-allowed;}
+  .sincronizacion-fila .btn-cta:disabled{opacity:.45;cursor:not-allowed;}
   .empresa-bar{display:grid;gap:16px;padding:18px 20px;background:var(--surface,#fff);border:1px solid rgba(10,47,67,.10);border-radius:14px;}
   .empresa-bar label{font-weight:700;color:#0A2F43;font-size:.78rem;letter-spacing:.04em;
     text-transform:uppercase;}
@@ -195,8 +195,9 @@
     border:1.5px solid var(--fs-steel); background:rgba(255,255,255,.6); color:var(--fs-ink);
   }
   .filters .clear-btn{
-    font-family:inherit; font-size:.8rem; font-weight:700; color:var(--fs-steel-deep); background:none; border:none; cursor:pointer;
-    text-decoration:underline; text-underline-offset:2px; padding:4px 2px; margin-left:auto;
+    display:inline-grid; place-items:center; width:38px; height:38px; flex:none;
+    color:var(--fs-steel-deep); background:rgba(255,255,255,.6); border:1px solid var(--fs-steel);
+    border-radius:10px; cursor:pointer; margin-left:auto;
   }
   .filters .clear-btn:hover{color:var(--fs-ink);}
 
@@ -497,6 +498,7 @@
           <button class="btn btn-cta" id="syncBtn" type="button" disabled>
             <span id="syncIcon">↻</span><span id="syncLabel">Sincronizar con SII</span>
           </button>
+          <button class="btn btn-cta" id="limpiarFoliosBtn" type="button" disabled>Limpiar folios pendientes y con error</button>
           <span class="empresa-meta" id="empresaMeta"></span>
         </div>
         <div class="empresa-aviso" id="empresaAviso" hidden></div>
@@ -550,7 +552,11 @@
           <select id="tipoFilter" aria-label="Filtrar por tipo de documento">
             <option value="todos">Todos los documentos</option>
           </select>
-          <button class="clear-btn" id="clearFiltersBtn" type="button">Limpiar filtros</button>
+          <button class="clear-btn" id="clearFiltersBtn" type="button" title="Limpiar filtros" aria-label="Limpiar filtros">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 4h16l-6 7m-4 1v5l4 2v-4m3-3 5 5m0-5-5 5"/>
+            </svg>
+          </button>
         </div>
 
         <div class="bulk-bar" id="bulkBar" hidden></div>
@@ -693,6 +699,8 @@
   var consultaDocumentos = 0;
   var toastTimer = null;
   var loading = true;
+  var limpiandoFolios = false;
+  var sincronizandoFolios = false;
   // Hay un envio en curso: el boton queda bloqueado para no mandar la misma seleccion
   // dos veces y duplicar comprobantes en el ERP.
   var enviando = false;
@@ -866,8 +874,10 @@
 
   function actualizarBotonSync(){
     var btn = document.getElementById("syncBtn");
-    btn.disabled = !empresaActual;
+    btn.disabled = !empresaActual || limpiandoFolios || sincronizandoFolios;
     btn.title = empresaActual ? "" : "Elegí una empresa primero";
+    document.getElementById("limpiarFoliosBtn").disabled = btn.disabled || loading || enviando;
+    if(sincronizandoFolios) return;
     var empresa = empresas.find(function(e){ return e.rut === empresaActual; });
     document.getElementById("syncLabel").textContent = "Sincronizar con " +
       (empresa && empresa.usa_gdexpress ? "GDExpress" : "SII");
@@ -1029,6 +1039,7 @@
     var consulta = ++consultaDocumentos;
     var empresaConsultada = empresaActual;
     loading = true;
+    actualizarBotonSync();
     asociacionesCache.clear();
     renderAll();
     var url = "/api/documents" + (empresaActual ? "?empresa=" + encodeURIComponent(empresaActual) : "");
@@ -1051,6 +1062,7 @@
     }).then(function(cargados){
       if(cargados === null) return null;
       loading = false;
+      actualizarBotonSync();
       renderAll();
       return cargados;
     });
@@ -1460,16 +1472,17 @@
   // ---------- Acciones ----------
 
   function handleSync(){
+    if(limpiandoFolios || sincronizandoFolios) return;
     if(!empresaActual){
       showToast("Elegí una empresa antes de sincronizar.", true);
       return;
     }
-    var btn = document.getElementById("syncBtn");
     var label = document.getElementById("syncLabel");
     var icon = document.getElementById("syncIcon");
     var empresa = empresas.find(function(e){ return e.rut === empresaActual; });
     var origen = empresa && empresa.usa_gdexpress ? "GDExpress" : "SII";
-    btn.disabled = true;
+    sincronizandoFolios = true;
+    actualizarBotonSync();
     icon.innerHTML = "<span class=\"spinner\"></span>";
     label.textContent = "Sincronizando con " + origen + "…";
 
@@ -1493,9 +1506,60 @@
         ? "No se pudo conectar con el backend local. ¿Está corriendo \"uvicorn app.main:app --reload\"?"
         : "Error inesperado en el portal al sincronizar: " + (err && err.message ? err.message : err), true);
     }).then(function(){
+      sincronizandoFolios = false;
       icon.textContent = "↻";
       actualizarBotonSync();
     });
+  }
+
+  async function limpiarFolios(){
+    if(!empresaActual || loading || limpiandoFolios || sincronizandoFolios || enviando) return;
+    var rut = empresaActual;
+    var perfil = document.getElementById("perfilDisponible").value;
+    var empresa = empresas.find(function(e){ return e.rut === rut; });
+    var cantidad = docs.filter(function(d){
+      return d.empresa_rut === rut && (d.estado === "pendiente" || d.estado === "error");
+    }).length;
+    if(!perfil || !empresa) return;
+    if(!cantidad){
+      showToast("Esta empresa no tiene folios pendientes ni con error.");
+      return;
+    }
+    if(!window.confirm("¿Quitar de la bandeja " + cantidad + " folios pendientes o con error de " +
+      (empresa.nombre_mostrado || empresa.nombre || rut) + "?\n\n" +
+      "Se borrarán sus copias locales, incluidos los PDF guardados y las asignaciones por ítem. " +
+      "Los enviados se conservan. Los folios podrán volver a cargarse al sincronizar.")) return;
+
+    limpiandoFolios = true;
+    actualizarBotonSync();
+    try{
+      var respuesta = await apiFetch("/api/empresas/" + encodeURIComponent(rut) + "/limpiar-folios", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({perfil_esperado:perfil, documentos_esperados:cantidad})
+      });
+      if(!respuesta.ok){
+        showToast(respuesta.data.detail || "No se pudieron limpiar los folios.", true);
+        if(respuesta.status === 409 && empresaActual === rut) await loadDocsTrasLimpieza();
+        return;
+      }
+      if(empresaActual === rut && document.getElementById("perfilDisponible").value === perfil){
+        cerrarConfirmacion();
+        selected.clear();
+        expanded.clear();
+        await loadDocsTrasLimpieza();
+      }
+      showToast(respuesta.data.eliminados + " folios eliminados. Ya podés volver a sincronizar.");
+    }catch(error){
+      showToast("No se pudo confirmar el resultado de la limpieza. Actualizá la bandeja.", true);
+    }finally{
+      limpiandoFolios = false;
+      actualizarBotonSync();
+    }
+  }
+
+  async function loadDocsTrasLimpieza(){
+    await loadEmpresas();
+    await loadDocuments();
   }
 
   // ---------- Envío a Finnegans ----------
@@ -1797,6 +1861,7 @@
     var perfilEnvio = perfilConfirmado;
     cerrarConfirmacion();
     enviando = true;
+    actualizarBotonSync();
     renderEnvioPie();
 
     apiFetch("/api/documents/send", {
@@ -1833,6 +1898,7 @@
         : "Error inesperado al enviar: " + (err && err.message ? err.message : err), true);
     }).then(function(){
       enviando = false;
+      actualizarBotonSync();
       renderAll();
     });
   }
@@ -2032,6 +2098,7 @@
   });
 
   document.getElementById("syncBtn").addEventListener("click", handleSync);
+  document.getElementById("limpiarFoliosBtn").addEventListener("click", limpiarFolios);
   document.getElementById("searchInput").addEventListener("input", function(e){
     filters.q = e.target.value; renderTable();
   });

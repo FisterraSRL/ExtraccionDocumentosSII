@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import logging
 import os
+from contextlib import ExitStack
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field
 
 from app.auth import requiere_sesion
 from app import configuracion_sii, limpieza_certificados, usuarios
@@ -53,6 +55,11 @@ from app.descuentos import DescuentoNoConciliado, analizar_descuentos, precios_c
 from app.gdexpress import GDExpressClient, GDExpressError
 
 log = logging.getLogger(__name__)
+
+
+class ConfirmacionLimpiezaFolios(BaseModel):
+    perfil_esperado: str
+    documentos_esperados: int = Field(ge=1)
 
 
 def _sii():
@@ -152,6 +159,44 @@ def _exigir_documento_permitido(db: Session, documento: Documento) -> None:
         raise HTTPException(status_code=403, detail="El documento no pertenece al certificado seleccionado.")
     if ruts is None and usuarios.principal_actual().id is not None:
         raise HTTPException(status_code=403, detail="Seleccioná un certificado antes de consultar documentos.")
+
+
+@router.post("/empresas/{rut}/limpiar-folios")
+def limpiar_folios(rut: str, confirmacion: ConfirmacionLimpiezaFolios,
+                   db: Session = Depends(get_db)):
+    """Borra las copias locales pendientes y con error de la empresa seleccionada."""
+    principal = usuarios.principal_actual()
+    perfil = usuarios.exigir_perfil(principal, db)
+    if perfil != confirmacion.perfil_esperado:
+        raise HTTPException(status_code=409, detail="Cambió el certificado activo. Volvé a confirmar la limpieza.")
+    rut = _norm_rut(rut)
+    if rut not in usuarios.ruts_sii_permitidos(principal, db, perfil):
+        raise HTTPException(status_code=403, detail="La empresa no está autorizada para este certificado.")
+
+    perfiles = db.scalars(select(EmpresaPerfil.perfil_id).where(EmpresaPerfil.empresa_rut == rut))
+    # Los documentos se comparten entre perfiles que tienen acceso a la misma empresa.
+    perfiles_empresa = sorted(set(perfiles) | {perfil})
+    db.rollback()
+    with ExitStack() as bloqueo:
+        try:
+            for perfil_empresa in perfiles_empresa:
+                bloqueo.callback(limpieza_certificados.tomar_bloqueo(perfil_empresa).release)
+        except limpieza_certificados.OperacionPerfilEnCurso as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        ids = select(Documento.id).where(
+            Documento.empresa_rut == rut,
+            Documento.estado.in_((EstadoDocumento.PENDIENTE, EstadoDocumento.ERROR)),
+        )
+        cantidad = db.scalar(select(func.count()).select_from(ids.subquery()))
+        if cantidad != confirmacion.documentos_esperados:
+            raise HTTPException(status_code=409, detail="Cambió la cantidad de folios. Revisá la bandeja y volvé a confirmar.")
+        eliminados = limpieza_certificados.borrar_documentos(db, ids)
+        if eliminados != cantidad:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Los folios cambiaron durante la limpieza. Volvé a intentar.")
+        db.commit()
+    return {"eliminados": eliminados}
 
 
 @router.get("/empresas", response_model=list[EmpresaOut])
@@ -554,10 +599,11 @@ def sincronizar(
                             reprocesar=reprocesar_items,
                             descargar_pdf=descargar_pdf,
                         )
-                        # El registro es local e idempotente: no provoca más consultas al SII.
-                        from app.equivalencias import aplicar_confirmadas, registrar_documentos
-                        db.flush()
-                        registrar_documentos(db, rut_objetivo)
+                    # También retira las apariciones antiguas si un folio pasó de GDExpress al SII.
+                    from app.equivalencias import aplicar_confirmadas, registrar_documentos
+                    db.flush()
+                    registrar_documentos(db, rut_objetivo)
+                    if con_items:
                         aplicar_confirmadas(
                             db, configuracion_sii.contexto_finnegans(perfil, rut_objetivo), rut_objetivo,
                         )
@@ -959,6 +1005,15 @@ def _guardar_documento(db: Session, fila: dict, empresa_rut: str) -> bool:
     }
 
     if existente:
+        if (existente.origen_detalle == "gdexpress"
+                and existente.estado in (EstadoDocumento.PENDIENTE, EstadoDocumento.ERROR)):
+            # El RCV ya confirmó este folio. Su detalle deberá venir del Portal FE.
+            existente.xml_original = None
+            existente.pdf_contenido = None
+            existente.pdf_codigo = None
+            existente.items = None
+            existente.items_observacion = None
+            _guardar_descuentos_globales(db, existente, [])
         for k, v in campos.items():
             setattr(existente, k, v)
         return False
@@ -1246,11 +1301,15 @@ def enviar_documento(documento_id: int, db: Session = Depends(get_db),
     parametros = configuracion_sii.parametros_finnegans_para_empresa(perfil, documento.empresa_rut)
     if workflow_codigo is not None and workflow_codigo != parametros["workflow_codigo"]:
         raise HTTPException(status_code=409, detail="Cambió el workflow del certificado. Actualizá la bandeja antes de enviar.")
+    identidad = _identidad_documento(documento)
     try:
         candado = limpieza_certificados.tomar_bloqueo(perfil)
     except limpieza_certificados.OperacionPerfilEnCurso as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     try:
+        documento = _documentos_vigentes_para_envio(db, {documento_id: identidad})[documento_id]
+        if documento.estado == EstadoDocumento.ENVIADO:
+            raise HTTPException(status_code=400, detail="Este documento ya fue enviado.")
         return _enviar(db, documento, _cliente_finnegans(perfil, documento.empresa_rut), destino,
                        parametros["workflow_codigo"], parametros["subtipo_codigo"])
     finally:
@@ -1335,15 +1394,32 @@ def enviar_seleccion(lote: EnviarLote, db: Session = Depends(get_db)):
     faltan = [i for i in lote.ids if i not in por_id]
     if faltan:
         log.warning("Se pidió enviar documentos inexistentes: %s", faltan)
+    identidades = {id_: _identidad_documento(documento) for id_, documento in por_id.items()}
 
     try:
         candado = limpieza_certificados.tomar_bloqueo(perfil)
     except limpieza_certificados.OperacionPerfilEnCurso as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     try:
+        por_id = _documentos_vigentes_para_envio(db, identidades)
         return _enviar_seleccion_bajo_bloqueo(lote, db, por_id, destino)
     finally:
         candado.release()
+
+
+def _identidad_documento(documento: Documento) -> tuple[str, str, int, str]:
+    return documento.empresa_rut, documento.tipo, documento.folio, documento.proveedor_rut
+
+
+def _documentos_vigentes_para_envio(db: Session, identidades: dict) -> dict[int, Documento]:
+    # Una limpieza pudo haber terminado entre la lectura inicial y la toma del candado.
+    db.rollback()
+    documentos = {doc.id: doc for doc in db.scalars(
+        select(Documento).where(Documento.id.in_(identidades))
+    )}
+    if {id_: _identidad_documento(doc) for id_, doc in documentos.items()} != identidades:
+        raise HTTPException(status_code=409, detail="Los folios cambiaron. Actualizá la bandeja antes de enviar.")
+    return documentos
 
 
 def _enviar_seleccion_bajo_bloqueo(lote: EnviarLote, db: Session,

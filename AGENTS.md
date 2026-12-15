@@ -151,6 +151,7 @@ POST   /api/documents/{id}/send      envía uno
 POST   /api/documents/send           envía la selección  {"ids": [...], "perfil_esperado": "..."}
 POST   /api/documents/{id}/habilitar-reenvio  deja pendiente tras confirmar baja en Finnegans
 GET    /api/empresas
+POST   /api/empresas/{rut}/limpiar-folios  elimina pendientes y con error de la empresa
 PATCH  /api/empresas/{rut}           nombre manual
 POST   /api/empresas/refrescar
 POST   /api/empresas/asegurar       consulta SII solo si el perfil no tiene lista guardada

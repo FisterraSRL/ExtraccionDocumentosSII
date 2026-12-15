@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import threading
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.orm import Session
 
 from app import configuracion_sii
@@ -70,6 +70,46 @@ def resumen(db: Session, perfil_id: str) -> dict:
     }
 
 
+def borrar_documentos(db: Session, ids: Select) -> int:
+    """Borra documentos y su detalle en la transacción del llamador."""
+    productos_afectados = set(db.scalars(select(AparicionProductoSII.producto_sii_id).where(
+        AparicionProductoSII.documento_id.in_(ids)
+    )))
+    # Primero se borran los datos que referencian documentos o productos.
+    for modelo in (HistorialReenvio, DescuentoGlobalDocumento, DescuentoGlobalLinea,
+                   AparicionProductoSII, AsociacionItem, DistribucionCentroCosto):
+        db.execute(delete(modelo).where(modelo.documento_id.in_(ids)),
+                   execution_options={"synchronize_session": False})
+    resultado = db.execute(delete(Documento).where(Documento.id.in_(ids)),
+                           execution_options={"synchronize_session": False})
+
+    # El maestro de descripciones es global: conserva entradas usadas por otros
+    # documentos o perfiles, y actualiza sus conteos tras quitar apariciones.
+    totales = {producto_id: (cantidad, primera, ultima)
+               for producto_id, cantidad, primera, ultima in db.execute(
+                   select(AparicionProductoSII.producto_sii_id, func.count(),
+                          func.min(Documento.fecha), func.max(Documento.fecha))
+                   .join(Documento, Documento.id == AparicionProductoSII.documento_id)
+                   .where(AparicionProductoSII.producto_sii_id.in_(productos_afectados))
+                   .group_by(AparicionProductoSII.producto_sii_id)
+               )}
+    usados = set(db.scalars(select(EquivalenciaProducto.producto_sii_id).where(
+        EquivalenciaProducto.producto_sii_id.in_(productos_afectados)
+    )))
+    usados.update(db.scalars(select(SugerenciaProducto.producto_sii_id).where(
+        SugerenciaProducto.producto_sii_id.in_(productos_afectados)
+    )))
+    for producto in db.scalars(select(ProductoSII).where(ProductoSII.id.in_(productos_afectados))):
+        cantidad, primera, ultima = totales.get(producto.id, (0, None, None))
+        if not cantidad and producto.id not in usados:
+            db.delete(producto)
+        else:
+            producto.apariciones = cantidad
+            producto.primera_aparicion = primera
+            producto.ultima_aparicion = ultima
+    return resultado.rowcount
+
+
 def eliminar(db: Session, perfil_id: str, facturas_esperadas: int,
             empresas_esperadas: int) -> dict:
     candado = tomar_bloqueo(perfil_id)
@@ -95,14 +135,6 @@ def _eliminar_bajo_bloqueo(db: Session, perfil_id: str, facturas_esperadas: int,
     } - {perfil_id}
     ids = select(Documento.id).where(Documento.empresa_rut.in_(ruts))
     try:
-        productos_afectados = set(db.scalars(select(AparicionProductoSII.producto_sii_id).where(
-            AparicionProductoSII.documento_id.in_(ids)
-        )))
-        # Primero se borran los datos que referencian documentos o productos.
-        for modelo in (HistorialReenvio, DescuentoGlobalDocumento, DescuentoGlobalLinea,
-                       AparicionProductoSII, AsociacionItem, DistribucionCentroCosto):
-            db.execute(delete(modelo).where(modelo.documento_id.in_(ids)),
-                       execution_options={"synchronize_session": False})
         for modelo in (UsuarioEmpresaSII, UsuarioEmpresaFinnegans, UsuarioCertificado,
                        EquivalenciaProducto, SugerenciaProducto, AsociacionItem,
                        DistribucionCentroCosto, ProductoFinnegans, SincronizacionProductos,
@@ -114,35 +146,9 @@ def _eliminar_bajo_bloqueo(db: Session, perfil_id: str, facturas_esperadas: int,
                        SincronizacionProductos):
             db.execute(delete(modelo).where(modelo.perfil_id.in_(contextos_alternos)),
                        execution_options={"synchronize_session": False})
-        db.execute(delete(Documento).where(Documento.empresa_rut.in_(ruts)),
-                   execution_options={"synchronize_session": False})
+        borrar_documentos(db, ids)
         db.execute(delete(Empresa).where(Empresa.rut.in_(ruts)),
                    execution_options={"synchronize_session": False})
-
-        # El maestro de descripciones es global: conserva entradas usadas por otros
-        # documentos o perfiles, y actualiza sus conteos tras quitar apariciones.
-        totales = {producto_id: (cantidad, primera, ultima)
-                   for producto_id, cantidad, primera, ultima in db.execute(
-                       select(AparicionProductoSII.producto_sii_id, func.count(),
-                              func.min(Documento.fecha), func.max(Documento.fecha))
-                       .join(Documento, Documento.id == AparicionProductoSII.documento_id)
-                       .where(AparicionProductoSII.producto_sii_id.in_(productos_afectados))
-                       .group_by(AparicionProductoSII.producto_sii_id)
-                   )}
-        usados = set(db.scalars(select(EquivalenciaProducto.producto_sii_id).where(
-            EquivalenciaProducto.producto_sii_id.in_(productos_afectados)
-        )))
-        usados.update(db.scalars(select(SugerenciaProducto.producto_sii_id).where(
-            SugerenciaProducto.producto_sii_id.in_(productos_afectados)
-        )))
-        for producto in db.scalars(select(ProductoSII).where(ProductoSII.id.in_(productos_afectados))):
-            cantidad, primera, ultima = totales.get(producto.id, (0, None, None))
-            if not cantidad and producto.id not in usados:
-                db.delete(producto)
-            else:
-                producto.apariciones = cantidad
-                producto.primera_aparicion = primera
-                producto.ultima_aparicion = ultima
 
         restantes = [p["id"] for p in configuracion_sii.estado()["perfiles"]
                      if p["id"] != perfil_id]
