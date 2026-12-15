@@ -94,7 +94,7 @@ def test_token_de_cada_perfil_usa_su_id_y_secreto_sin_url():
 def test_empresa_destino_seleccionada_es_igual_en_vista_previa_y_envio():
     documento = Documento(
         empresa_rut="00000000-0", tipo="33", folio=123,
-        proveedor_rut="11111111-1", proveedor_nombre="Prueba",
+        proveedor_rut=" 11.111.111 - 1 ", proveedor_nombre="Prueba",
         fecha=date(2025, 1, 2), neto=1000, iva=190, exento=0, total=1190,
     )
     cliente = FinnegansClient("perfil-prueba", "id-prueba", "clave-prueba")
@@ -117,17 +117,20 @@ def test_empresa_destino_seleccionada_es_igual_en_vista_previa_y_envio():
     with patch("app.finnegans.client.settings", configuracion):
         payload = cliente.construir_payload(documento, empresa_codigo="EMPRESA_PERMITIDA")
         resultado = cliente.send_document(documento, empresa_codigo="EMPRESA_PERMITIDA")
+        documento.proveedor_rut = "11.111.111-k"
         codigos = {"empresa_codigo": "OTRA_EMPRESA", "workflow_codigo": "OTRO_FLUJO",
                    "subtipo_codigo": "FC_ESPECIAL"}
         vista_editada = cliente.construir_payload(documento, **codigos)
         envio_editado = cliente.send_document(documento, **codigos)
     assert payload["EmpresaCodigo"] == "EMPRESA_PERMITIDA"
+    assert payload["Proveedor"] == enviados[0][2]["Proveedor"] == "111111111"
     assert resultado.ok
     assert len(enviados) == 2
     assert enviados[0][0:2] == ("POST", "facturaCompra")
     assert enviados[0][2]["EmpresaCodigo"] == "EMPRESA_PERMITIDA"
     assert envio_editado.ok
     assert vista_editada["EmpresaCodigo"] == "OTRA_EMPRESA"
+    assert vista_editada["Proveedor"] == "11111111K"
     assert vista_editada["WorkflowCodigo"] == "OTRO_FLUJO"
     assert vista_editada["TransaccionSubtipoCodigo"] == "FC_ESPECIAL"
     assert vista_editada["Nombre"] == "FC_ESPECIAL - 123"

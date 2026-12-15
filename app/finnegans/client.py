@@ -405,18 +405,12 @@ class FinnegansSendResult:
     error_detalle: str | None
 
 
-def formatear_rut(rut: str) -> str:
-    """'XXXXXXXX-X' → 'XX.XXX.XXX-X', que es como Finnegans codifica a los proveedores."""
-    limpio = re.sub(r"[^0-9kK]", "", rut or "").upper()
-    if len(limpio) < 2:
+def codigo_proveedor(rut: str) -> str:
+    """Codifica el RUT para Finnegans sin separadores y con su dígito verificador."""
+    limpio = re.sub(r"[.\s-]", "", rut or "").upper()
+    if not re.fullmatch(r"[0-9]+[0-9K]", limpio):
         raise FinnegansMapeoError(f"RUT con formato inesperado: {rut!r}")
-    cuerpo, dv = limpio[:-1], limpio[-1]
-    partes = []
-    while len(cuerpo) > 3:
-        partes.insert(0, cuerpo[-3:])
-        cuerpo = cuerpo[:-3]
-    partes.insert(0, cuerpo)
-    return f"{'.'.join(partes)}-{dv}"
+    return limpio
 
 
 class FinnegansClient:
@@ -682,7 +676,7 @@ class FinnegansClient:
             "EmpresaCodigo": empresa_codigo.strip(),
             "Fecha": fecha,
             "FechaComprobante": fecha,
-            "Proveedor": formatear_rut(documento.proveedor_rut),
+            "Proveedor": codigo_proveedor(documento.proveedor_rut),
             "CondicionPagoCodigo": settings.finnegans_condicion_pago,
             "TransaccionTipoCodigo": "OPER",
             "TransaccionSubtipoCodigo": subtipo,

@@ -406,8 +406,8 @@ URLs, logs o mensajes de error.
 
 **Mapeos comprobados contra la instancia real:**
 
-- **Proveedor**: el código de proveedor **es el RUT con puntos** (`XX.XXX.XXX-X`).
-  Nosotros lo guardamos sin puntos → `formatear_rut()`.
+- **Proveedor**: enviar el RUT completo sin puntos, guiones ni espacios, incluido
+  el dígito verificador. Si el verificador es K, queda en mayúscula.
 - **Empresa destino**: el selector y los permisos consultan `empresaSucursal/list`,
   no `empresaChile/list`. `EmpresaCodigo` recibe el código de la sucursal seleccionada.
   El listado trae código, nombre y estado activo; el detalle
