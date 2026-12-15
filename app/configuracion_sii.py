@@ -218,6 +218,7 @@ def estado_finnegans_empresas(identificador: str) -> dict[str, dict]:
             "client_secret_configurado": bool(configuracion.get("client_secret")),
             "subtipo_codigo": configuracion.get("subtipo_codigo", ""),
             "workflow_codigo": configuracion.get("workflow_codigo", ""),
+            "condicion_pago_codigo": configuracion.get("condicion_pago_codigo", ""),
         }
         for rut, configuracion in perfil.get("finnegans_empresas", {}).items()
         if isinstance(configuracion, dict)
@@ -227,7 +228,8 @@ def estado_finnegans_empresas(identificador: str) -> dict[str, dict]:
 def guardar_finnegans_empresa(identificador: str, rut: str, usar: bool,
                               client_id: str | None = None, client_secret: str | None = None,
                               subtipo_codigo: str | None = None,
-                              workflow_codigo: str | None = None) -> dict:
+                              workflow_codigo: str | None = None,
+                              condicion_pago_codigo: str | None = None) -> dict:
     datos = _leer_perfiles()
     perfil = datos["perfiles"].get(identificador)
     if not perfil:
@@ -245,6 +247,10 @@ def guardar_finnegans_empresa(identificador: str, rut: str, usar: bool,
         actualizado["subtipo_codigo"] = _codigo_finnegans(subtipo_codigo, "Código tipo de documento")
     if workflow_codigo is not None:
         actualizado["workflow_codigo"] = _codigo_finnegans(workflow_codigo, "Workflow")
+    if condicion_pago_codigo is not None:
+        actualizado["condicion_pago_codigo"] = _codigo_finnegans(
+            condicion_pago_codigo, "Código de condición de pago",
+        )
     if usar and (not actualizado.get("client_id") or not actualizado.get("client_secret")):
         raise ConfiguracionSIIError("Completá Client_ID y Client_Secret antes de activar otra base Finnegans.")
     actualizado["usa_otra_base"] = usar
@@ -282,6 +288,9 @@ def credenciales_finnegans_para_empresa(identificador: str, rut: str) -> tuple[s
 def parametros_finnegans_para_empresa(identificador: str, rut: str) -> dict[str, str]:
     parametros = parametros_finnegans_para_perfil(identificador)
     configuracion = _finnegans_empresa(identificador, rut)
+    parametros["condicion_pago_codigo"] = (
+        configuracion.get("condicion_pago_codigo") or settings.finnegans_condicion_pago
+    )
     if configuracion.get("usa_otra_base"):
         parametros["workflow_codigo"] = configuracion.get("workflow_codigo") or parametros["workflow_codigo"]
         parametros["subtipo_codigo"] = configuracion.get("subtipo_codigo") or parametros["subtipo_codigo"]

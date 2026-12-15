@@ -44,7 +44,7 @@ def test_el_lote_conserva_el_perfil_confirmado():
             vistas.append(consulta)
             datos = {"EmpresaCodigo": consulta["empresa_codigo"][0],
                      "WorkflowCodigo": consulta["workflow_codigo"][0],
-                     "TransaccionSubtipoCodigo": "FC"}
+                     "TransaccionSubtipoCodigo": "FC", "CondicionPagoCodigo": "CONTADO"}
             encabezados["X-Perfil-Finnegans"] = "perfil-a"
         elif path == "/api/documents/send":
             envios.append(ruta.request.post_data_json)
@@ -101,7 +101,8 @@ def test_el_lote_conserva_el_perfil_confirmado():
         assert vistas == [{"empresa_codigo": ["EMPRESA_A"], "workflow_codigo": ["FLUJO_PRUEBA"]}]
         assert envios == [{"ids": [1], "perfil_esperado": "perfil-a",
                            "empresa_codigo": "EMPRESA_A", "workflow_codigo": "FLUJO_PRUEBA",
-                           "subtipo_codigo_esperado": "FC"}]
+                           "subtipo_codigo_esperado": "FC",
+                           "condicion_pago_codigo_esperado": "CONTADO"}]
         navegador.close()
 
 

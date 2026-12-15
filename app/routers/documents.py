@@ -1172,7 +1172,8 @@ def _descuento_global(db: Session, documento: Documento) -> float | list[dict] |
 
 def _enviar(db: Session, documento: Documento, finnegans: FinnegansClient,
             empresa_codigo: str | None = None, workflow_codigo: str | None = None,
-            subtipo_codigo: str | None = None) -> EnviarResult:
+            subtipo_codigo: str | None = None,
+            condicion_pago_codigo: str | None = None) -> EnviarResult:
     """Manda un documento y deja escrito en la base cómo le fue.
 
     Cada documento se confirma por separado: si el quinto de una selección falla, los
@@ -1188,6 +1189,7 @@ def _enviar(db: Session, documento: Documento, finnegans: FinnegansClient,
             descuento_global=descuento,
             empresa_codigo=empresa_codigo, workflow_codigo=workflow_codigo,
             subtipo_codigo=subtipo_codigo,
+            condicion_pago_codigo=condicion_pago_codigo,
         )
     except (FinnegansMapeoError, FinnegansAPIError) as exc:
         resultado = FinnegansSendResult(ok=False, finnegans_id=None, error_detalle=str(exc))
@@ -1270,6 +1272,7 @@ def previsualizar_documento(documento_id: int, response: Response,
             descuento_global=descuento,
             empresa_codigo=destino, workflow_codigo=parametros["workflow_codigo"],
             subtipo_codigo=parametros["subtipo_codigo"],
+            condicion_pago_codigo=parametros["condicion_pago_codigo"],
         )
         # El JSON depende de reglas y configuración que pueden cambiar sin que cambie
         # el id del documento. Una copia HTTP anterior no sirve para decidir un envío.
@@ -1311,7 +1314,8 @@ def enviar_documento(documento_id: int, db: Session = Depends(get_db),
         if documento.estado == EstadoDocumento.ENVIADO:
             raise HTTPException(status_code=400, detail="Este documento ya fue enviado.")
         return _enviar(db, documento, _cliente_finnegans(perfil, documento.empresa_rut), destino,
-                       parametros["workflow_codigo"], parametros["subtipo_codigo"])
+                       parametros["workflow_codigo"], parametros["subtipo_codigo"],
+                       condicion_pago_codigo=parametros["condicion_pago_codigo"])
     finally:
         candado.release()
 
@@ -1425,12 +1429,15 @@ def _documentos_vigentes_para_envio(db: Session, identidades: dict) -> dict[int,
 def _enviar_seleccion_bajo_bloqueo(lote: EnviarLote, db: Session,
                                   por_id: dict[int, Documento], destino: str) -> EnvioLoteResult:
     empresa_rut = next(iter(por_id.values())).empresa_rut
-    finnegans = _cliente_finnegans(lote.perfil_esperado, empresa_rut)
     parametros = configuracion_sii.parametros_finnegans_para_empresa(lote.perfil_esperado, empresa_rut)
     if (lote.workflow_codigo is not None and lote.workflow_codigo != parametros["workflow_codigo"]
             or lote.subtipo_codigo_esperado is not None
             and lote.subtipo_codigo_esperado != parametros["subtipo_codigo"]):
         raise HTTPException(status_code=409, detail="Cambió la configuración de envío del certificado. Actualizá la bandeja antes de enviar.")
+    if (lote.condicion_pago_codigo_esperado is not None
+            and lote.condicion_pago_codigo_esperado != parametros["condicion_pago_codigo"]):
+        raise HTTPException(status_code=409, detail="Cambió la condición de pago. Volvé a revisar la vista previa.")
+    finnegans = _cliente_finnegans(lote.perfil_esperado, empresa_rut)
     resultados: list[EnviarResult] = []
     omitidos = 0
     for documento_id in lote.ids:
@@ -1441,7 +1448,8 @@ def _enviar_seleccion_bajo_bloqueo(lote: EnviarLote, db: Session,
             omitidos += 1
             continue
         resultados.append(_enviar(db, documento, finnegans, destino,
-                                  parametros["workflow_codigo"], parametros["subtipo_codigo"]))
+                                  parametros["workflow_codigo"], parametros["subtipo_codigo"],
+                                  condicion_pago_codigo=parametros["condicion_pago_codigo"]))
 
     enviados = sum(
         1 for r in resultados if r.estado == EstadoDocumento.ENVIADO

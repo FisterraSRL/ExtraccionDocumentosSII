@@ -535,7 +535,7 @@ mapeo por tipo SII. Los demás parámetros de imputación no se inventan.
 | `FINNEGANS_PRODUCTO_DESCUENTO_EXENTO` | Vacío | Producto de descuento con imputación exenta; obligatorio solo si se detecta un descuento exento. |
 | `FINNEGANS_PRODUCTO_AJUSTE_EXENTO` | `AACZ-2048` | Gastos Comunes para compensar cargos y ajustes exentos comprobados. |
 | `FINNEGANS_CENTRO_COSTO_PREDETERMINADO` | `5` | Inactivo: todas las líneas envían `DimensionDistribucion: []`. |
-| `FINNEGANS_CONDICION_PAGO` | `30D` | Del documento de ejemplo. |
+| `FINNEGANS_CONDICION_PAGO` | `30D` | Respaldo para empresas sin código de condición de pago configurado. |
 | `FINNEGANS_MONEDA` | `PES` | |
 
 La vista previa y el envío usan la empresa Finnegans que el usuario selecciona entre

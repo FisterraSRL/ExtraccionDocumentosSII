@@ -535,6 +535,7 @@ class EnviarLote(BaseModel):
     empresa_codigo: CodigoEnvio | None = None
     workflow_codigo: CodigoEnvio | None = None
     subtipo_codigo_esperado: str | None = None
+    condicion_pago_codigo_esperado: str | None = None
 
 
 class ConfirmacionReenvio(BaseModel):

@@ -86,8 +86,15 @@ function filaEmpresaGD(empresa,perfil){
       '<label>AuthKey<div class="secreto"><input type="password" autocomplete="new-password" class="gd-clave" placeholder="********"><button type="button" class="mostrar gd-mostrar">Mostrar</button></div></label>'+
       '<button type="button" class="btn secundario gd-guardar">Guardar GDExpress</button></div>'+
     '<button type="button" class="btn secundario gd-guardar gd-guardar-apagado" hidden>Guardar cambio GDExpress</button><p class="gd-mensaje" aria-live="polite"></p>'+
-    '<div class="fin-auth" hidden><label>Client_ID<div class="secreto"><input type="password" class="fin-client-id" autocomplete="new-password" placeholder="********"><button type="button" class="mostrar fin-mostrar-id">Mostrar</button></div></label><label>Client_Secret<div class="secreto"><input type="password" class="fin-client-secret" autocomplete="new-password" placeholder="********"><button type="button" class="mostrar fin-mostrar-secret">Mostrar</button></div></label><label>Código tipo documento<input type="text" class="fin-subtipo" maxlength="80" placeholder="Vacío: valor del certificado"></label><label>Workflow<input type="text" class="fin-workflow" maxlength="80" placeholder="Vacío: valor del certificado"></label><button type="button" class="btn secundario fin-guardar">Guardar configuración Finnegans</button></div>'+
-    '<button type="button" class="btn secundario fin-guardar-apagado" hidden>Guardar cambio Finnegans</button><p class="fin-mensaje" aria-live="polite"></p>';
+    '<div class="fin-auth"><div class="fin-base-alternativa" hidden>'+
+      '<label>Client_ID<div class="secreto"><input type="password" class="fin-client-id" autocomplete="new-password" placeholder="********"><button type="button" class="mostrar fin-mostrar-id">Mostrar</button></div></label>'+
+      '<label>Client_Secret<div class="secreto"><input type="password" class="fin-client-secret" autocomplete="new-password" placeholder="********"><button type="button" class="mostrar fin-mostrar-secret">Mostrar</button></div></label>'+
+      '<label>Código tipo documento<input type="text" class="fin-subtipo" maxlength="80" placeholder="Vacío: valor del certificado"></label>'+
+      '<label>Workflow<input type="text" class="fin-workflow" maxlength="80" placeholder="Vacío: valor del certificado"></label>'+
+    '</div>'+
+    '<label>Código de condición de pago<input type="text" class="fin-condicion-pago" maxlength="80" placeholder="Vacío: valor general"></label>'+
+    '<button type="button" class="btn secundario fin-guardar">Guardar configuración Finnegans</button></div>'+
+    '<p class="fin-mensaje" aria-live="polite"></p>';
   const check=fila.querySelector('.gd-check'),campo=fila.querySelector('.gd-auth'),clave=fila.querySelector('.gd-clave');
   const url=fila.querySelector('.gd-url'),http=fila.querySelector('.gd-http');
   url.value=empresa.url||'';
@@ -139,10 +146,11 @@ function filaEmpresaGD(empresa,perfil){
     finally{boton.disabled=false}
   }
   guardar.onclick=guardarFila;guardarApagado.onclick=guardarFila;
-  const finCheck=fila.querySelector('.fin-check'),finCampos=fila.querySelector('.fin-auth');
+  const finCheck=fila.querySelector('.fin-check'),finCampos=fila.querySelector('.fin-base-alternativa');
   const finId=fila.querySelector('.fin-client-id'),finSecret=fila.querySelector('.fin-client-secret');
   const finSubtipo=fila.querySelector('.fin-subtipo'),finWorkflow=fila.querySelector('.fin-workflow');
-  const finGuardar=fila.querySelector('.fin-guardar'),finApagado=fila.querySelector('.fin-guardar-apagado');
+  const finCondicionPago=fila.querySelector('.fin-condicion-pago');
+  const finGuardar=fila.querySelector('.fin-guardar');
   const finMensaje=fila.querySelector('.fin-mensaje');
   const secretos=[
     {entrada:finId,boton:fila.querySelector('.fin-mostrar-id'),campo:'client_id',configurado:'client_id_configurado',editado:false,revelado:false},
@@ -155,7 +163,8 @@ function filaEmpresaGD(empresa,perfil){
   ocultarClavesGD.push(ocultarFin);
   finCheck.checked=Boolean(empresa.usa_otra_base_finnegans);
   finSubtipo.value=empresa.subtipo_codigo||'';finWorkflow.value=empresa.workflow_codigo||'';
-  function actualizarFin(){finCampos.hidden=!finCheck.checked;finApagado.hidden=finCheck.checked||!empresa.usa_otra_base_finnegans;ocultarFin();finMensaje.textContent=''}
+  finCondicionPago.value=empresa.condicion_pago_codigo||'';
+  function actualizarFin(){finCampos.hidden=!finCheck.checked;ocultarFin();finMensaje.textContent=''}
   finCheck.onchange=actualizarFin;actualizarFin();
   secretos.forEach(secreto=>{
     secreto.entrada.placeholder=empresa[secreto.configurado]?'********':'Ingresá '+secreto.campo;
@@ -175,7 +184,7 @@ function filaEmpresaGD(empresa,perfil){
     };
   });
   async function guardarFinnegans(){
-    const boton=finCheck.checked?finGuardar:finApagado;boton.disabled=true;
+    finGuardar.disabled=true;
     finMensaje.textContent='';finMensaje.className='fin-mensaje';
     try{
       const resultado=await api('/api/configuracion/sii/'+encodeURIComponent(perfil)+'/empresas-finnegans/'+encodeURIComponent(empresa.rut),{
@@ -183,11 +192,13 @@ function filaEmpresaGD(empresa,perfil){
           usa_otra_base_finnegans:finCheck.checked,
           client_id:secretos[0].editado?finId.value:null,
           client_secret:secretos[1].editado?finSecret.value:null,
-          subtipo_codigo:finSubtipo.value,workflow_codigo:finWorkflow.value
+          subtipo_codigo:finSubtipo.value,workflow_codigo:finWorkflow.value,
+          condicion_pago_codigo:finCondicionPago.value
         })
       });
       if(actual!==perfil)return;
       Object.assign(empresa,resultado);ocultarFin();
+      finCondicionPago.value=empresa.condicion_pago_codigo||'';
       secretos.forEach(secreto=>{
         secreto.editado=false;secreto.revelado=false;secreto.entrada.value='';
         secreto.entrada.placeholder=empresa[secreto.configurado]?'********':'Ingresá '+secreto.campo;
@@ -195,9 +206,9 @@ function filaEmpresaGD(empresa,perfil){
       actualizarFin();finMensaje.textContent='Configuración Finnegans guardada.';
       finMensaje.className='fin-mensaje ok';
     }catch(error){finMensaje.textContent=error.message;finMensaje.className='fin-mensaje error'}
-    finally{boton.disabled=false}
+    finally{finGuardar.disabled=false}
   }
-  finGuardar.onclick=guardarFinnegans;finApagado.onclick=guardarFinnegans;
+  finGuardar.onclick=guardarFinnegans;
   return fila;
 }
 async function cargarEmpresasGD(perfil){

@@ -119,7 +119,7 @@ def test_empresa_destino_seleccionada_es_igual_en_vista_previa_y_envio():
         resultado = cliente.send_document(documento, empresa_codigo="EMPRESA_PERMITIDA")
         documento.proveedor_rut = "11.111.111-k"
         codigos = {"empresa_codigo": "OTRA_EMPRESA", "workflow_codigo": "OTRO_FLUJO",
-                   "subtipo_codigo": "FC_ESPECIAL"}
+                   "subtipo_codigo": "FC_ESPECIAL", "condicion_pago_codigo": "CONTADO"}
         vista_editada = cliente.construir_payload(documento, **codigos)
         envio_editado = cliente.send_document(documento, **codigos)
     assert payload["EmpresaCodigo"] == "EMPRESA_PERMITIDA"
@@ -133,6 +133,7 @@ def test_empresa_destino_seleccionada_es_igual_en_vista_previa_y_envio():
     assert vista_editada["Proveedor"] == "11111111K"
     assert vista_editada["WorkflowCodigo"] == "OTRO_FLUJO"
     assert vista_editada["TransaccionSubtipoCodigo"] == "FC_ESPECIAL"
+    assert vista_editada["CondicionPagoCodigo"] == "CONTADO"
     assert vista_editada["Nombre"] == "FC_ESPECIAL - 123"
     assert enviados[1] == ("POST", "facturaCompra", vista_editada)
     assert consultas == []

@@ -45,9 +45,34 @@ def test_credenciales_y_parametros_se_resuelven_por_empresa_sii():
         assert principal._client_id == "id-principal"
         assert configuracion_sii.parametros_finnegans_para_empresa(
             "certificado-prueba", "11111111-1"
-        ) == {"workflow_codigo": "ALTERNATIVO", "subtipo_codigo": "FCALT"}
+        ) == {"workflow_codigo": "ALTERNATIVO", "subtipo_codigo": "FCALT",
+              "condicion_pago_codigo": configuracion_sii.settings.finnegans_condicion_pago}
         estado = configuracion_sii.estado_finnegans_empresas("certificado-prueba")
         assert "secreto-alterno" not in str(estado)
+
+
+def test_condicion_pago_propia_con_base_compartida_y_retorno_al_default():
+    perfiles = _perfiles()
+    perfil = "certificado-prueba"
+    empresa = "22222222-2"
+    with patch.object(configuracion_sii, "_leer_perfiles", return_value=perfiles), \
+         patch.object(configuracion_sii, "_escribir_perfiles"):
+        guardada = configuracion_sii.guardar_finnegans_empresa(
+            perfil, empresa, False, condicion_pago_codigo=" CONTADO ",
+        )
+        assert guardada["condicion_pago_codigo"] == "CONTADO"
+        assert configuracion_sii.contexto_finnegans(perfil, empresa) == perfil
+        assert configuracion_sii.parametros_finnegans_para_empresa(
+            perfil, empresa
+        )["condicion_pago_codigo"] == "CONTADO"
+        assert configuracion_sii.parametros_finnegans_para_empresa(
+            perfil, "11111111-1"
+        )["condicion_pago_codigo"] == configuracion_sii.settings.finnegans_condicion_pago
+
+        configuracion_sii.guardar_finnegans_empresa(perfil, empresa, False, condicion_pago_codigo="")
+        assert configuracion_sii.parametros_finnegans_para_empresa(
+            perfil, empresa
+        )["condicion_pago_codigo"] == configuracion_sii.settings.finnegans_condicion_pago
 
 
 def test_destinos_alternos_exigen_asignacion_independiente():

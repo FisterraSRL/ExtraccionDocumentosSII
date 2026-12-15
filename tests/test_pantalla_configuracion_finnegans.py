@@ -10,7 +10,8 @@ def test_configurar_base_finnegans_de_empresa_y_revelar_solo_a_pedido():
     guardados = []
     revelados = []
     estado = {"usa_otra_base_finnegans": False, "client_id_configurado": False,
-              "client_secret_configurado": False, "subtipo_codigo": "", "workflow_codigo": ""}
+              "client_secret_configurado": False, "subtipo_codigo": "", "workflow_codigo": "",
+              "condicion_pago_codigo": ""}
 
     def responder(ruta):
         path = urlparse(ruta.request.url).path
@@ -35,7 +36,8 @@ def test_configurar_base_finnegans_de_empresa_y_revelar_solo_a_pedido():
             estado.update({"usa_otra_base_finnegans": True,
                            "client_id_configurado": True, "client_secret_configurado": True,
                            "subtipo_codigo": guardados[-1]["subtipo_codigo"],
-                           "workflow_codigo": guardados[-1]["workflow_codigo"]})
+                           "workflow_codigo": guardados[-1]["workflow_codigo"],
+                           "condicion_pago_codigo": guardados[-1]["condicion_pago_codigo"]})
             datos = estado.copy()
         else:
             datos = {}
@@ -60,17 +62,23 @@ def test_configurar_base_finnegans_de_empresa_y_revelar_solo_a_pedido():
         fila.wait_for()
         assert "secreto-ficticio" not in fila.inner_text()
         assert revelados == []
+        condicion = fila.get_by_label("Código de condición de pago")
+        expect(condicion).to_be_visible()
+        expect(fila.locator(".fin-workflow")).to_be_hidden()
 
         fila.locator(".fin-check").check()
         fila.locator(".fin-client-id").fill("id-ficticio")
         fila.locator(".fin-client-secret").fill("secreto-ficticio")
         fila.locator(".fin-subtipo").fill("FCALT")
         fila.locator(".fin-workflow").fill("FLUJO_ALT")
+        condicion.fill("CONTADO")
         fila.locator(".fin-guardar").click()
         expect(fila.locator(".fin-mensaje")).to_have_text("Configuración Finnegans guardada.")
         assert guardados == [{"usa_otra_base_finnegans": True,
                              "client_id": "id-ficticio", "client_secret": "secreto-ficticio",
-                             "subtipo_codigo": "FCALT", "workflow_codigo": "FLUJO_ALT"}]
+                             "subtipo_codigo": "FCALT", "workflow_codigo": "FLUJO_ALT",
+                             "condicion_pago_codigo": "CONTADO"}]
+        expect(condicion).to_have_value("CONTADO")
         expect(fila.locator(".fin-client-secret")).to_have_value("")
         assert fila.locator(".fin-client-secret").get_attribute("type") == "password"
         assert "secreto-ficticio" not in fila.inner_text()

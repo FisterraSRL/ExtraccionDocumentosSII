@@ -612,7 +612,8 @@ class FinnegansClient:
                          descuento_global: float | list[dict] | None = None,
                          productos_con_centro_requerido: set[str] | None = None,
                          workflow_codigo: str | None = None,
-                         subtipo_codigo: str | None = None) -> dict:
+                         subtipo_codigo: str | None = None,
+                         condicion_pago_codigo: str | None = None) -> dict:
         """Traduce un Documento nuestro al OperacionVO de `POST /facturaCompra`.
 
         La forma está calcada de un documento real de la instancia, que corrigió varias
@@ -677,7 +678,7 @@ class FinnegansClient:
             "Fecha": fecha,
             "FechaComprobante": fecha,
             "Proveedor": codigo_proveedor(documento.proveedor_rut),
-            "CondicionPagoCodigo": settings.finnegans_condicion_pago,
+            "CondicionPagoCodigo": condicion_pago_codigo or settings.finnegans_condicion_pago,
             "TransaccionTipoCodigo": "OPER",
             "TransaccionSubtipoCodigo": subtipo,
             "WorkflowCodigo": workflow_codigo,
@@ -776,7 +777,8 @@ class FinnegansClient:
                       productos_con_centro_requerido: set[str] | None = None,
                       empresa_codigo: str | None = None,
                       workflow_codigo: str | None = None,
-                      subtipo_codigo: str | None = None) -> FinnegansSendResult:
+                      subtipo_codigo: str | None = None,
+                      condicion_pago_codigo: str | None = None) -> FinnegansSendResult:
         """Registra el documento en Finnegans como factura de compra.
 
         **Escribe en el ERP productivo.** Antes de llamarlo conviene revisar el resultado
@@ -790,6 +792,7 @@ class FinnegansClient:
                 productos_con_centro_requerido=productos_con_centro_requerido,
                 empresa_codigo=empresa_codigo, workflow_codigo=workflow_codigo,
                 subtipo_codigo=subtipo_codigo,
+                condicion_pago_codigo=condicion_pago_codigo,
             )
         except (FinnegansMapeoError, FinnegansConfigError) as exc:
             return FinnegansSendResult(ok=False, finnegans_id=None, error_detalle=str(exc))

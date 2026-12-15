@@ -123,6 +123,7 @@ class ConfiguracionEmpresaFinnegans(BaseModel):
     client_secret: str | None = None
     subtipo_codigo: str | None = None
     workflow_codigo: str | None = None
+    condicion_pago_codigo: str | None = None
 
 
 @app.post("/api/login")
@@ -248,7 +249,7 @@ def listar_configuracion_gdexpress(perfil: str, response: Response,
              }), **finnegans_configuradas.get(empresa["rut"], {
                  "usa_otra_base_finnegans": False,
                  "client_id_configurado": False, "client_secret_configurado": False,
-                 "subtipo_codigo": "", "workflow_codigo": "",
+                 "subtipo_codigo": "", "workflow_codigo": "", "condicion_pago_codigo": "",
              })}
             for empresa in empresas
         ],
@@ -303,6 +304,7 @@ def guardar_configuracion_empresa_finnegans(perfil: str, rut: str,
         resultado = configuracion_sii.guardar_finnegans_empresa(
             perfil, rut, datos.usa_otra_base_finnegans, datos.client_id,
             datos.client_secret, datos.subtipo_codigo, datos.workflow_codigo,
+            condicion_pago_codigo=datos.condicion_pago_codigo,
         )
         if anterior != perfil and (not datos.usa_otra_base_finnegans
                                   or datos.client_id is not None

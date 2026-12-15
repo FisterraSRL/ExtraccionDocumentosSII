@@ -1763,6 +1763,7 @@
         return;
       }
       destinoConfirmado = destino;
+      destinoConfirmado.condicion_pago_codigo = r.data.CondicionPagoCodigo;
       perfilConfirmado = r.perfilFinnegans;
       json.textContent = JSON.stringify(r.data, null, 2);
       aviso.innerHTML =
@@ -1859,6 +1860,7 @@
       return;
     }
     var perfilEnvio = perfilConfirmado;
+    var condicionPago = destinoConfirmado.condicion_pago_codigo;
     cerrarConfirmacion();
     enviando = true;
     actualizarBotonSync();
@@ -1870,7 +1872,8 @@
       body: JSON.stringify({
         ids: elegidos.map(function(d){ return d.id; }), perfil_esperado: perfilEnvio,
         empresa_codigo: destino.empresa_codigo, workflow_codigo: destino.workflow_codigo,
-        subtipo_codigo_esperado: subtipoCodigo.dataset.codigo || ""
+        subtipo_codigo_esperado: subtipoCodigo.dataset.codigo || "",
+        condicion_pago_codigo_esperado: condicionPago
       })
     }).then(function(r){
       if(!r.ok){
