@@ -168,10 +168,8 @@ PUT    /api/documents/{id}/items/{indice}/centros-costo  códigos y porcentajes
 GET    /api/configuracion/sii/{perfil}/limpieza   alcance de la eliminación
 DELETE /api/configuracion/sii/{perfil}            borra certificado y datos exclusivos
 GET    /api/configuracion/sii/{perfil}/empresas-gdexpress  empresas SII y estado GDExpress
-PUT    /api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}  guarda tilde y AuthKey
+PUT    /api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}  guarda tilde, AuthKey, URL y permiso HTTP
 POST   /api/configuracion/sii/{perfil}/empresas-gdexpress/{rut}/revelar  revela AuthKey a admin
-GET    /api/configuracion/gdexpress             conexión global de GDExpress (admin)
-PUT    /api/configuracion/gdexpress             guarda URL y permiso HTTP en secrets/ (admin)
 PUT    /api/configuracion/sii/{perfil}/empresas-finnegans/{rut}  guarda base alternativa
 POST   /api/configuracion/sii/{perfil}/empresas-finnegans/{rut}/revelar  revela credencial a admin
 ```
@@ -823,13 +821,13 @@ las sesiones anteriores de esa cuenta.
   GDExpress no abre el navegador SII. `origen_detalle` se deriva del XML guardado
   (GDExpress) o del código de PDF (SII); así decide de dónde recuperar el PDF
   sin agregar una columna al esquema y evita parsear un PDF GDExpress como plantilla del SII.
-  La conexión global se configura desde Administración de certificados y se guarda
-  en `secrets/gdexpress_conexion.json`; prevalece sobre `GDEXPRESS_BASE_URL` y
-  `GDEXPRESS_PERMITIR_HTTP` del entorno. Ambos valores de entorno son respaldo si
-  aún no se guardó la conexión. El 14-dic-2026 el usuario autorizó expresamente
-  HTTP también en Donweb porque el proveedor todavía no ofrece HTTPS. El tilde
-  **Autorizar HTTP en este servidor** es obligatorio para guardar esa URL; la
-  AuthKey viaja sin cifrar por la red y se debe preferir HTTPS cuando exista.
+  La URL base y el permiso HTTP se guardan junto a la AuthKey por certificado
+  y empresa. Para empresas con AuthKey previa y sin URL guardada, se conserva
+  la conexión anterior desde `secrets/gdexpress_conexion.json` o desde
+  `GDEXPRESS_BASE_URL` y `GDEXPRESS_PERMITIR_HTTP` hasta que se guarde su ficha.
+  El 14-dic-2026 el usuario autorizó expresamente HTTP también en Donweb.
+  El tilde **Autorizar HTTP para esta empresa** es obligatorio al guardar una
+  URL HTTP; la AuthKey viaja sin cifrar por esa conexión.
 - `PORTAL_SIN_LOGIN=1` saltea el login. Para desarrollo: reautenticarse cada 12 horas
   no protege nada cuando el portal escucha en la propia máquina. `sesion_automatica()`
   exige **las tres** condiciones y cada una tapa un agujero distinto: la variable

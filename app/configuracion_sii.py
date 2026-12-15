@@ -14,6 +14,8 @@ from pathlib import Path
 from cryptography.hazmat.primitives.serialization import pkcs12
 
 from app.config import settings
+from app.configuracion_gdexpress import obtener_heredada
+from app.gdexpress import GDExpressError, validar_url
 
 RAIZ = Path(__file__).resolve().parent.parent
 ARCHIVO_ENV = RAIZ / ".env"
@@ -304,23 +306,39 @@ def revelar(identificador: str, campo: str) -> str:
     return valor
 
 
-def estado_gdexpress(identificador: str) -> dict[str, dict]:
+def _conexion_gdexpress(configuracion: dict) -> dict:
+    if "url" in configuracion:
+        return {"url": configuracion["url"], "permitir_http": configuracion.get("permitir_http") is True}
+    if configuracion.get("auth_key"):
+        return obtener_heredada(DIRECTORIO_SECRETOS)
+    return {"url": "", "permitir_http": False}
+
+
+def estado_gdexpress(identificador: str, *, incluir_conexion: bool = False) -> dict[str, dict]:
     """Configuración pública por empresa, sin entregar ninguna AuthKey."""
     perfil = _leer_perfiles()["perfiles"].get(identificador)
     if not perfil:
         raise ConfiguracionSIIError("El certificado seleccionado no existe.")
-    return {
-        rut: {
+    estado = {}
+    for rut, configuracion in perfil.get("gdexpress_empresas", {}).items():
+        if not isinstance(configuracion, dict):
+            continue
+        empresa = {
             "usa_gdexpress": bool(configuracion.get("usa_gdexpress")),
             "auth_key_configurada": bool(configuracion.get("auth_key")),
         }
-        for rut, configuracion in perfil.get("gdexpress_empresas", {}).items()
-        if isinstance(configuracion, dict)
-    }
+        if incluir_conexion:
+            try:
+                empresa.update(_conexion_gdexpress(configuracion))
+            except GDExpressError:
+                empresa.update(url="", permitir_http=False)
+        estado[rut] = empresa
+    return estado
 
 
 def guardar_gdexpress(identificador: str, rut: str, usar: bool,
-                      auth_key: str | None = None) -> dict:
+                      auth_key: str | None = None, *, url: str | None = None,
+                      permitir_http: bool | None = None) -> dict:
     """Guarda la elección y el secreto en el mismo archivo privado que el perfil."""
     datos = _leer_perfiles()
     perfil = datos["perfiles"].get(identificador)
@@ -328,15 +346,26 @@ def guardar_gdexpress(identificador: str, rut: str, usar: bool,
         raise ConfiguracionSIIError("El certificado seleccionado no existe.")
     configuraciones = perfil.setdefault("gdexpress_empresas", {})
     anterior = configuraciones.get(rut, {})
-    clave = anterior.get("auth_key", "") if isinstance(anterior, dict) else ""
+    if not isinstance(anterior, dict):
+        anterior = {}
+    clave = anterior.get("auth_key", "")
     if auth_key is not None and auth_key != "":
         if len(auth_key) > 1000 or any(ord(caracter) < 32 or ord(caracter) == 127 for caracter in auth_key):
             raise ConfiguracionSIIError("La AuthKey de GDExpress no es válida.")
         clave = auth_key.strip()
     if usar and not clave:
         raise ConfiguracionSIIError("Ingresá la AuthKey antes de activar GDExpress para esta empresa.")
-    if usar or clave:
-        configuraciones[rut] = {"usa_gdexpress": usar, "auth_key": clave}
+    if usar:
+        heredada = _conexion_gdexpress(anterior) if url is None or permitir_http is None else {}
+        autoriza_http = permitir_http if permitir_http is not None else heredada["permitir_http"]
+        base = validar_url(url if url is not None else heredada["url"], permitir_http=autoriza_http)
+        configuraciones[rut] = {
+            "usa_gdexpress": True, "auth_key": clave,
+            "url": base, "permitir_http": autoriza_http,
+        }
+    elif anterior or clave:
+        conexion = anterior or {"url": "", "permitir_http": False}
+        configuraciones[rut] = {**conexion, "usa_gdexpress": False, "auth_key": clave}
     else:
         configuraciones.pop(rut, None)
     _escribir_perfiles(datos)
@@ -356,6 +385,19 @@ def revelar_gdexpress(identificador: str, rut: str) -> str:
 
 def authkey_gdexpress_para_empresa(identificador: str, rut: str) -> str | None:
     """Uso interno: None conserva la sincronización del SII para esta empresa."""
+    configuracion = _gdexpress_activa(identificador, rut)
+    return configuracion["auth_key"] if configuracion else None
+
+
+def conexion_gdexpress_para_empresa(identificador: str, rut: str) -> dict | None:
+    """Lee la URL y su AuthKey juntas, del mismo certificado y empresa."""
+    configuracion = _gdexpress_activa(identificador, rut)
+    if configuracion is None:
+        return None
+    return {**_conexion_gdexpress(configuracion), "auth_key": configuracion["auth_key"]}
+
+
+def _gdexpress_activa(identificador: str, rut: str) -> dict | None:
     perfil = _leer_perfiles()["perfiles"].get(identificador)
     if not perfil:
         raise ConfiguracionSIIError("El certificado seleccionado no existe.")
@@ -365,7 +407,7 @@ def authkey_gdexpress_para_empresa(identificador: str, rut: str) -> str | None:
     clave = configuracion.get("auth_key")
     if not clave:
         raise ConfiguracionSIIError("Configurá la AuthKey de GDExpress para esta empresa.")
-    return clave
+    return configuracion
 
 
 def perfil_activo_id() -> str:

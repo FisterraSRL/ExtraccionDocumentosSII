@@ -10,8 +10,6 @@ def test_empresa_gdexpress_se_guarda_y_la_authkey_se_muestra_solo_al_pedirla():
     guardados = []
     guardados_perfil = []
     consultas_revelado = []
-    conexiones_guardadas = []
-    conexion = {"url": "", "permitir_http": False, "origen": "servidor"}
     estado = {"usa_gdexpress": False, "auth_key_configurada": False}
     perfil_detalle = {"nombre": "Certificado de prueba", "rut": "00000000-0",
                       "certificado_configurado": True, "subtipo_codigo": "FC",
@@ -31,14 +29,8 @@ def test_empresa_gdexpress_se_guarda_y_la_authkey_se_muestra_solo_al_pedirla():
                     "workflow_codigo": guardados_perfil[-1]["workflow_codigo"],
                 })
             datos = perfil_detalle
-        elif path == "/api/configuracion/gdexpress":
-            if ruta.request.method == "PUT":
-                conexiones_guardadas.append(ruta.request.post_data_json)
-                conexion.update(conexiones_guardadas[-1])
-            datos = conexion
         elif path == "/api/configuracion/sii/perfil-a/empresas-gdexpress":
-            datos = {"consultado": True, "gdexpress_url_configurada": False,
-                     "gdexpress_transporte_seguro": None, "empresas": [
+            datos = {"consultado": True, "empresas": [
                 {"rut": "11111111-1", "nombre": "Empresa de prueba",
                  "en_portal_fe": False, **estado},
                 *[{"rut": f"{indice:08d}-1", "nombre": f"Empresa ficticia {indice}",
@@ -71,17 +63,8 @@ def test_empresa_gdexpress_se_guarda_y_la_authkey_se_muestra_solo_al_pedirla():
         ))
         pagina.route("**/api/**", responder)
         pagina.goto("http://test.local/configuracion")
-        expect(pagina.locator("#gdUrl")).to_have_value("")
-        pagina.locator("#gdUrl").fill("http://gdexpress.example.test/api/Core.svc/core")
-        pagina.locator("#gdHttp").check()
-        pagina.get_by_role("button", name="Guardar conexión GDExpress").click()
-        expect(pagina.locator("#mensajeConexionGD")).to_contain_text("guardada")
-        assert conexiones_guardadas == [{
-            "url": "http://gdexpress.example.test/api/Core.svc/core", "permitir_http": True,
-        }]
         assert pagina.locator("header.cabecera-pagina a.volver").get_attribute("href") == "/"
         pagina.get_by_role("button", name="Certificado de prueba").click()
-        expect(pagina.locator("#gdTransporte")).to_contain_text("URL base de GDExpress")
         expect(pagina.locator("#subtipoDefecto")).to_have_value("FC")
         expect(pagina.locator("#workflowDefecto")).to_have_value("FLUJO_INICIAL")
         marco = pagina.frame_locator("#gdFrame")
@@ -100,9 +83,14 @@ def test_empresa_gdexpress_se_guarda_y_la_authkey_se_muestra_solo_al_pedirla():
         assert consultas_revelado == []
 
         fila.locator(".gd-check").check()
+        fila.locator(".gd-url").fill("http://gdexpress.example.test/api/Core.svc/core")
+        fila.locator(".gd-http").check()
         fila.locator(".gd-clave").fill("CLAVE_FICTICIA")
         fila.locator(".gd-auth .gd-guardar").click()
-        assert guardados == [{"usa_gdexpress": True, "auth_key": "CLAVE_FICTICIA"}]
+        assert guardados == [{
+            "usa_gdexpress": True, "auth_key": "CLAVE_FICTICIA",
+            "url": "http://gdexpress.example.test/api/Core.svc/core", "permitir_http": True,
+        }]
         expect(fila.locator(".gd-clave")).to_have_value("")
         assert fila.locator(".gd-clave").get_attribute("type") == "password"
 

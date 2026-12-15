@@ -51,7 +51,6 @@ from app.models import (
 from app.config import settings
 from app.descuentos import DescuentoNoConciliado, analizar_descuentos, precios_con_iva_incluido
 from app.gdexpress import GDExpressClient, GDExpressError
-from app import configuracion_gdexpress
 
 log = logging.getLogger(__name__)
 
@@ -439,14 +438,13 @@ def _traer_pdf_del_sii(db: Session, documento: Documento) -> bytes:
 
 def _cliente_gdexpress(perfil: str, rut_empresa: str) -> GDExpressClient:
     try:
-        clave = configuracion_sii.authkey_gdexpress_para_empresa(perfil, rut_empresa)
-    except configuracion_sii.ConfiguracionSIIError as exc:
+        conexion = configuracion_sii.conexion_gdexpress_para_empresa(perfil, rut_empresa)
+    except (configuracion_sii.ConfiguracionSIIError, GDExpressError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    if not clave:
+    if conexion is None:
         raise HTTPException(status_code=409, detail="GDExpress ya no está activado para esta empresa.")
     try:
-        conexion = configuracion_gdexpress.obtener()
-        return GDExpressClient(conexion["url"], clave,
+        return GDExpressClient(conexion["url"], conexion["auth_key"],
                                permitir_http=conexion["permitir_http"])
     except GDExpressError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

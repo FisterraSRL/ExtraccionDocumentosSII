@@ -85,7 +85,7 @@ def validar_url(base_url: str | None, *, permitir_http: bool = False) -> str:
     """Valida el destino sin consultar la red ni exponerlo en errores."""
     limpia = (base_url or "").strip()
     if not limpia:
-        raise GDExpressError("Este servidor no tiene configurada la URL base de GDExpress.")
+        raise GDExpressError("Configurá la URL base de GDExpress en la ficha de esta empresa.")
     if any(caracter.isspace() for caracter in limpia) or "?" in limpia or "#" in limpia:
         raise GDExpressError("Configurá una URL base válida de GDExpress.")
     try:

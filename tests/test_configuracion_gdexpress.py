@@ -43,13 +43,15 @@ def test_configuracion_por_certificado_y_empresa_sobrevive_al_refresco():
 
             guardado = guardar_configuracion_gdexpress(
                 "perfil-a", "22222222-2",
-                ConfiguracionEmpresaGDExpress(usa_gdexpress=True, auth_key="CLAVE_FICTICIA"),
+                ConfiguracionEmpresaGDExpress(usa_gdexpress=True, auth_key="CLAVE_FICTICIA",
+                                              url="https://gdexpress.example.test/core"),
                 Response(), db,
             )
             assert guardado == {"usa_gdexpress": True, "auth_key_configurada": True}
             listado = listar_configuracion_gdexpress("perfil-a", Response(), db)
             assert listado["empresas"][0]["usa_gdexpress"] is True
             assert listado["empresas"][0]["auth_key_configurada"] is True
+            assert listado["empresas"][0]["url"] == "https://gdexpress.example.test/core"
             assert "CLAVE_FICTICIA" not in str(listado)
             assert revelar_configuracion_gdexpress("perfil-a", "22222222-2", Response(), db) == {
                 "valor": "CLAVE_FICTICIA"
