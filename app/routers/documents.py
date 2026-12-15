@@ -1247,7 +1247,9 @@ def parametros_envio(db: Session = Depends(get_db), empresa_rut: str | None = No
 @router.get("/documents/{documento_id}/finnegans")
 def previsualizar_documento(documento_id: int, response: Response,
                             db: Session = Depends(get_db), empresa_codigo: CodigoEnvio | None = None,
-                            workflow_codigo: CodigoEnvio | None = None):
+                            workflow_codigo: CodigoEnvio | None = None,
+                            subtipo_codigo: CodigoEnvio | None = None,
+                            condicion_pago_codigo: CodigoEnvio | None = None):
     """El JSON exacto que se le mandaría a Finnegans, sin mandarlo.
 
     Sirve para revisar el mapeo antes de escribir en el ERP, que es una operación que no
@@ -1261,8 +1263,6 @@ def previsualizar_documento(documento_id: int, response: Response,
     perfil = usuarios.exigir_perfil(principal, db)
     destino = usuarios.exigir_empresa(principal, db, perfil, empresa_codigo, documento.empresa_rut)
     parametros = configuracion_sii.parametros_finnegans_para_empresa(perfil, documento.empresa_rut)
-    if workflow_codigo is not None and workflow_codigo != parametros["workflow_codigo"]:
-        raise HTTPException(status_code=409, detail="Cambió el workflow del certificado. Actualizá la bandeja y revisá la vista previa.")
     finnegans = _cliente_finnegans(perfil, documento.empresa_rut)
     try:
         codigos = _codigos_seleccionados(db, documento, finnegans.perfil_id)
@@ -1270,9 +1270,9 @@ def previsualizar_documento(documento_id: int, response: Response,
         payload = finnegans.construir_payload(
             documento, codigos_por_indice=codigos,
             descuento_global=descuento,
-            empresa_codigo=destino, workflow_codigo=parametros["workflow_codigo"],
-            subtipo_codigo=parametros["subtipo_codigo"],
-            condicion_pago_codigo=parametros["condicion_pago_codigo"],
+            empresa_codigo=destino, workflow_codigo=workflow_codigo or parametros["workflow_codigo"],
+            subtipo_codigo=subtipo_codigo or parametros["subtipo_codigo"],
+            condicion_pago_codigo=condicion_pago_codigo or parametros["condicion_pago_codigo"],
         )
         # El JSON depende de reglas y configuración que pueden cambiar sin que cambie
         # el id del documento. Una copia HTTP anterior no sirve para decidir un envío.
@@ -1291,7 +1291,9 @@ def previsualizar_documento(documento_id: int, response: Response,
 
 @router.post("/documents/{documento_id}/send", response_model=EnviarResult)
 def enviar_documento(documento_id: int, db: Session = Depends(get_db),
-                     empresa_codigo: CodigoEnvio | None = None, workflow_codigo: CodigoEnvio | None = None):
+                     empresa_codigo: CodigoEnvio | None = None, workflow_codigo: CodigoEnvio | None = None,
+                     subtipo_codigo: CodigoEnvio | None = None,
+                     condicion_pago_codigo: CodigoEnvio | None = None):
     documento = db.get(Documento, documento_id)
     if not documento:
         raise HTTPException(status_code=404, detail="Documento no encontrado.")
@@ -1302,8 +1304,6 @@ def enviar_documento(documento_id: int, db: Session = Depends(get_db),
     perfil = usuarios.exigir_perfil(principal, db)
     destino = usuarios.exigir_empresa(principal, db, perfil, empresa_codigo, documento.empresa_rut)
     parametros = configuracion_sii.parametros_finnegans_para_empresa(perfil, documento.empresa_rut)
-    if workflow_codigo is not None and workflow_codigo != parametros["workflow_codigo"]:
-        raise HTTPException(status_code=409, detail="Cambió el workflow del certificado. Actualizá la bandeja antes de enviar.")
     identidad = _identidad_documento(documento)
     try:
         candado = limpieza_certificados.tomar_bloqueo(perfil)
@@ -1314,8 +1314,9 @@ def enviar_documento(documento_id: int, db: Session = Depends(get_db),
         if documento.estado == EstadoDocumento.ENVIADO:
             raise HTTPException(status_code=400, detail="Este documento ya fue enviado.")
         return _enviar(db, documento, _cliente_finnegans(perfil, documento.empresa_rut), destino,
-                       parametros["workflow_codigo"], parametros["subtipo_codigo"],
-                       condicion_pago_codigo=parametros["condicion_pago_codigo"])
+                       workflow_codigo or parametros["workflow_codigo"],
+                       subtipo_codigo or parametros["subtipo_codigo"],
+                       condicion_pago_codigo=condicion_pago_codigo or parametros["condicion_pago_codigo"])
     finally:
         candado.release()
 
@@ -1389,12 +1390,6 @@ def enviar_seleccion(lote: EnviarLote, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail="Enviá por separado los documentos de cada empresa SII.")
     empresa_rut = next(iter(ruts))
     destino = usuarios.exigir_empresa(principal, db, perfil, lote.empresa_codigo, empresa_rut)
-    parametros = configuracion_sii.parametros_finnegans_para_empresa(perfil, empresa_rut)
-    if lote.workflow_codigo is not None and lote.workflow_codigo != parametros["workflow_codigo"]:
-        raise HTTPException(status_code=409, detail="Cambió el workflow del certificado. Actualizá la bandeja antes de enviar.")
-    if (lote.subtipo_codigo_esperado is not None
-            and lote.subtipo_codigo_esperado != parametros["subtipo_codigo"]):
-        raise HTTPException(status_code=409, detail="Cambió el código de tipo de documento del certificado. Actualizá la bandeja antes de enviar.")
     faltan = [i for i in lote.ids if i not in por_id]
     if faltan:
         log.warning("Se pidió enviar documentos inexistentes: %s", faltan)
@@ -1430,11 +1425,10 @@ def _enviar_seleccion_bajo_bloqueo(lote: EnviarLote, db: Session,
                                   por_id: dict[int, Documento], destino: str) -> EnvioLoteResult:
     empresa_rut = next(iter(por_id.values())).empresa_rut
     parametros = configuracion_sii.parametros_finnegans_para_empresa(lote.perfil_esperado, empresa_rut)
-    if (lote.workflow_codigo is not None and lote.workflow_codigo != parametros["workflow_codigo"]
-            or lote.subtipo_codigo_esperado is not None
+    if (lote.subtipo_codigo is None and lote.subtipo_codigo_esperado is not None
             and lote.subtipo_codigo_esperado != parametros["subtipo_codigo"]):
         raise HTTPException(status_code=409, detail="Cambió la configuración de envío del certificado. Actualizá la bandeja antes de enviar.")
-    if (lote.condicion_pago_codigo_esperado is not None
+    if (lote.condicion_pago_codigo is None and lote.condicion_pago_codigo_esperado is not None
             and lote.condicion_pago_codigo_esperado != parametros["condicion_pago_codigo"]):
         raise HTTPException(status_code=409, detail="Cambió la condición de pago. Volvé a revisar la vista previa.")
     finnegans = _cliente_finnegans(lote.perfil_esperado, empresa_rut)
@@ -1448,8 +1442,9 @@ def _enviar_seleccion_bajo_bloqueo(lote: EnviarLote, db: Session,
             omitidos += 1
             continue
         resultados.append(_enviar(db, documento, finnegans, destino,
-                                  parametros["workflow_codigo"], parametros["subtipo_codigo"],
-                                  condicion_pago_codigo=parametros["condicion_pago_codigo"]))
+                                  lote.workflow_codigo or parametros["workflow_codigo"],
+                                  lote.subtipo_codigo or parametros["subtipo_codigo"],
+                                  condicion_pago_codigo=lote.condicion_pago_codigo or parametros["condicion_pago_codigo"]))
 
     enviados = sum(
         1 for r in resultados if r.estado == EstadoDocumento.ENVIADO

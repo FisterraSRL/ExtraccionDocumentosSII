@@ -521,11 +521,12 @@ la base imponible del RCV sigue siendo el dato contable.
 
 ### Parámetros de imputación
 
-Los parámetros generales van en `.env`. Workflow y código de tipo de documento
-también pueden definirse por certificado en `secrets/sii_certificados.json`; la
-bandeja los muestra en solo lectura. Si no se configura un workflow para el
-perfil, se usa `FINNEGANS_WORKFLOW`; si no se configura un subtipo, se usa el
-mapeo por tipo SII. Los demás parámetros de imputación no se inventan.
+La bandeja sugiere Workflow, código de tipo de documento y condición de pago
+según el certificado y la base Finnegans de la empresa. Los tres campos son
+editables y se usan en la vista previa y en todo el lote confirmado. Para
+enviar desde la bandeja se deben completar los tres. Las llamadas a la API
+que omiten los códigos conservan los valores predeterminados y el mapeo por
+tipo SII para subtipos sin configurar.
 
 | Variable | Valor hoy | Estado |
 |---|---|---|

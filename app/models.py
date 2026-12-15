@@ -534,6 +534,8 @@ class EnviarLote(BaseModel):
     perfil_esperado: str | None = None
     empresa_codigo: CodigoEnvio | None = None
     workflow_codigo: CodigoEnvio | None = None
+    subtipo_codigo: CodigoEnvio | None = None
+    condicion_pago_codigo: CodigoEnvio | None = None
     subtipo_codigo_esperado: str | None = None
     condicion_pago_codigo_esperado: str | None = None
 

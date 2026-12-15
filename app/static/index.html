@@ -147,7 +147,7 @@
     text-transform:uppercase;}
   .empresa-bar .campo-encabezado .link-btn{font-size:.76rem;white-space:nowrap;}
   .sincronizacion-fila{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-height:42px;}
-  .parametros-envio{grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr));border-top:1px solid rgba(10,47,67,.12);padding-top:16px;}
+  .parametros-envio{grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));border-top:1px solid rgba(10,47,67,.12);padding-top:16px;}
   .empresa-bar .campo-bandeja input[readonly]{background:#f5f7f8;color:var(--fs-navy);cursor:default;}
   .empresa-meta{color:#5b6b75;font-size:.84rem;}
   .sugerencia-etiqueta{color:#286b55;font-size:.72rem;font-weight:700;white-space:nowrap;}
@@ -504,8 +504,9 @@
         <div class="empresa-aviso" id="empresaAviso" hidden></div>
         <div class="parametros-envio">
           <div class="campo-bandeja"><div class="campo-encabezado"><label for="empresaDestino">Empresa destino Finnegans</label><span class="sugerencia-etiqueta" id="empresaDestinoSugerencia" hidden>Sugerida</span></div><select id="empresaDestino" required><option value="">Seleccioná una empresa permitida</option></select></div>
-          <div class="campo-bandeja"><div class="campo-encabezado"><label for="workflowCodigo">Workflow</label></div><input id="workflowCodigo" type="text" readonly aria-readonly="true" autocomplete="off" spellcheck="false"></div>
-          <div class="campo-bandeja"><div class="campo-encabezado"><label for="subtipoCodigo">Código tipo documento</label></div><input id="subtipoCodigo" type="text" readonly aria-readonly="true" autocomplete="off" spellcheck="false"></div>
+          <div class="campo-bandeja"><div class="campo-encabezado"><label for="workflowCodigo">Workflow</label></div><input id="workflowCodigo" type="text" maxlength="80" autocomplete="off" spellcheck="false"></div>
+          <div class="campo-bandeja"><div class="campo-encabezado"><label for="subtipoCodigo">Código tipo documento</label></div><input id="subtipoCodigo" type="text" maxlength="80" autocomplete="off" spellcheck="false"></div>
+          <div class="campo-bandeja"><div class="campo-encabezado"><label for="condicionPagoCodigo">Condición de pago</label></div><input id="condicionPagoCodigo" type="text" maxlength="80" autocomplete="off" spellcheck="false"></div>
         </div>
       </div>
   <div class="kpis">
@@ -716,6 +717,7 @@
   var destinoManual = false;
   var workflowCodigo = document.getElementById("workflowCodigo");
   var subtipoCodigo = document.getElementById("subtipoCodigo");
+  var condicionPagoCodigo = document.getElementById("condicionPagoCodigo");
   var consultaConfirmacion = null;
 
   var tbody = document.getElementById("tbody");
@@ -1633,9 +1635,8 @@
     var rut = empresaActual;
     var sufijo = rut ? "?empresa_rut=" + encodeURIComponent(rut) : "";
     var anterior = empresaDestino.value;
-    workflowCodigo.value = "";
-    subtipoCodigo.value = "Cargando…";
-    subtipoCodigo.dataset.codigo = "";
+    var campos = [workflowCodigo, subtipoCodigo, condicionPagoCodigo];
+    campos.forEach(function(campo){ campo.value = ""; campo.disabled = true; });
     consultaSugerencia++;
     destinosPermitidos = [];
     delete empresaDestino.dataset.sugeridaPara;
@@ -1649,9 +1650,8 @@
       var parametros = respuestas[0], permitidas = respuestas[1];
       if(!parametros.ok) throw new Error(parametros.data.detail || "No se pudieron consultar los parámetros del certificado.");
       workflowCodigo.value = parametros.data.workflow_codigo || "";
-      workflowCodigo.defaultValue = workflowCodigo.value;
-      subtipoCodigo.dataset.codigo = parametros.data.subtipo_codigo || "";
-      subtipoCodigo.value = subtipoCodigo.dataset.codigo || "Según tipo SII";
+      subtipoCodigo.value = parametros.data.subtipo_codigo || "";
+      condicionPagoCodigo.value = parametros.data.condicion_pago_codigo || "";
       empresaDestino.replaceChildren();
       var inicial = document.createElement("option");
       inicial.value = "";
@@ -1671,6 +1671,8 @@
       sugerirDestino();
     }).catch(function(error){
       if(consulta === consultaDestinos) showToast(error.message || "No se pudieron cargar las empresas destino.", true);
+    }).finally(function(){
+      if(consulta === consultaDestinos) campos.forEach(function(campo){ campo.disabled = false; });
     });
   }
 
@@ -1680,15 +1682,23 @@
     empresaDestino.value = "";
     delete empresaDestino.dataset.sugeridaPara;
     document.getElementById("empresaDestinoSugerencia").hidden = true;
-    workflowCodigo.value = workflowCodigo.defaultValue;
     cerrarConfirmacion();
   }
 
   function destinoEnvio(){
-    return {empresa_codigo:empresaDestino.value.trim(), workflow_codigo:workflowCodigo.value.trim()};
+    return {
+      empresa_codigo:empresaDestino.value.trim(),
+      workflow_codigo:workflowCodigo.value.trim(),
+      subtipo_codigo:subtipoCodigo.value.trim(),
+      condicion_pago_codigo:condicionPagoCodigo.value.trim()
+    };
   }
   function urlVistaPrevia(id, destino){
-    return "/api/documents/" + id + "/finnegans?" + new URLSearchParams(destino).toString();
+    var parametros = new URLSearchParams();
+    Object.keys(destino).forEach(function(campo){
+      if(destino[campo]) parametros.set(campo, destino[campo]);
+    });
+    return "/api/documents/" + id + "/finnegans?" + parametros.toString();
   }
 
   function abrirConfirmacion(){
@@ -1698,12 +1708,14 @@
       return;
     }
     var destino = destinoEnvio();
-    if(!destino.empresa_codigo || !destino.workflow_codigo){
+    var faltante = [empresaDestino, workflowCodigo, subtipoCodigo, condicionPagoCodigo]
+      .find(function(campo){ return !campo.value.trim(); });
+    if(faltante){
       mostrarListadoAmpliado(false);
-      if(!destino.empresa_codigo) empresaDestino.focus();
-      showToast(!destino.empresa_codigo
+      faltante.focus();
+      showToast(faltante === empresaDestino
         ? "Seleccioná una empresa destino de Finnegans antes de enviar."
-        : "Configurá el workflow predeterminado del certificado antes de enviar.", true);
+        : "Completá " + faltante.labels[0].textContent.toLowerCase() + " antes de enviar.", true);
       return;
     }
     var suma = elegidos.reduce(function(s, d){ return s + d.total; }, 0);
@@ -1758,12 +1770,12 @@
         aviso.textContent = "El destino de la vista previa difiere del solicitado. Volvé a revisar los códigos.";
         return;
       }
-      if(subtipoCodigo.dataset.codigo && r.data.TransaccionSubtipoCodigo !== subtipoCodigo.dataset.codigo){
-        aviso.textContent = "Cambió el código de tipo de documento del certificado. Actualizá la bandeja y revisá la vista previa.";
+      if(r.data.TransaccionSubtipoCodigo !== destino.subtipo_codigo ||
+         r.data.CondicionPagoCodigo !== destino.condicion_pago_codigo){
+        aviso.textContent = "El tipo de documento o la condición de pago de la vista previa difiere de lo ingresado.";
         return;
       }
       destinoConfirmado = destino;
-      destinoConfirmado.condicion_pago_codigo = r.data.CondicionPagoCodigo;
       perfilConfirmado = r.perfilFinnegans;
       json.textContent = JSON.stringify(r.data, null, 2);
       aviso.innerHTML =
@@ -1853,14 +1865,14 @@
     var elegidos = seleccionEnviable();
     if(!elegidos.length) return;
     var destino = destinoEnvio();
-    if(!perfilConfirmado || !destinoConfirmado || destino.empresa_codigo !== destinoConfirmado.empresa_codigo ||
-       destino.workflow_codigo !== destinoConfirmado.workflow_codigo){
+    if(!perfilConfirmado || !destinoConfirmado || Object.keys(destino).some(function(campo){
+      return destino[campo] !== destinoConfirmado[campo];
+    })){
       cerrarConfirmacion();
       showToast("Volvé a revisar la vista previa antes de enviar.", true);
       return;
     }
     var perfilEnvio = perfilConfirmado;
-    var condicionPago = destinoConfirmado.condicion_pago_codigo;
     cerrarConfirmacion();
     enviando = true;
     actualizarBotonSync();
@@ -1871,9 +1883,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ids: elegidos.map(function(d){ return d.id; }), perfil_esperado: perfilEnvio,
-        empresa_codigo: destino.empresa_codigo, workflow_codigo: destino.workflow_codigo,
-        subtipo_codigo_esperado: subtipoCodigo.dataset.codigo || "",
-        condicion_pago_codigo_esperado: condicionPago
+        ...destino
       })
     }).then(function(r){
       if(!r.ok){

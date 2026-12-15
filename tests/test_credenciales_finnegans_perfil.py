@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -16,7 +16,7 @@ from app.config import settings
 from app.db import Base
 from app.finnegans.client import FinnegansClient
 from app.models import Documento, EnviarLote
-from app.routers.documents import _cliente_finnegans, enviar_seleccion
+from app.routers.documents import _cliente_finnegans, enviar_seleccion, previsualizar_documento
 
 
 class _RespuestaToken:
@@ -233,6 +233,44 @@ def test_un_cambio_de_perfil_corta_el_lote_antes_de_contactar_erp():
             else:
                 raise AssertionError("No debe iniciar el lote tras cambiar de certificado")
             crear_cliente.assert_not_called()
+
+
+def test_vista_previa_y_lote_usan_los_codigos_editados():
+    motor = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(motor)
+    cliente = FinnegansClient("perfil-a", "id-prueba", "clave-prueba")
+    enviados = []
+
+    def pedir(metodo, ruta, datos=None):
+        assert (metodo, ruta) == ("POST", "facturaCompra")
+        enviados.append(datos)
+        return {"Codigo": "123"}
+
+    cliente._pedir = pedir
+    with Session(motor, autoflush=False) as db:
+        documento = Documento(
+            empresa_rut="00000000-0", tipo="33", folio=123,
+            proveedor_rut="11111111-1", proveedor_nombre="Prueba",
+            fecha=date(2025, 1, 2), neto=1000, iva=190, exento=0, total=1190,
+        )
+        db.add(documento)
+        db.commit()
+        codigos = {"empresa_codigo": "EMPRESA_A", "workflow_codigo": "FLUJO_EDITADO",
+                   "subtipo_codigo": "FC_EDITADO", "condicion_pago_codigo": "CONTADO"}
+        defaults = {"workflow_codigo": "FLUJO_BASE", "subtipo_codigo": "FC", "condicion_pago_codigo": "30D"}
+        with patch("app.routers.documents._exigir_documento_permitido"), \
+             patch("app.routers.documents.usuarios.exigir_perfil", return_value="perfil-a"), \
+             patch("app.routers.documents.usuarios.exigir_empresa", return_value="EMPRESA_A"), \
+             patch.object(configuracion_sii, "parametros_finnegans_para_empresa", return_value=defaults), \
+             patch("app.routers.documents._cliente_finnegans", return_value=cliente), \
+             patch("app.finnegans.client.settings", replace(settings, finnegans_producto="PRODUCTO_PRUEBA")):
+            vista = previsualizar_documento(documento.id, Response(), db, **codigos)
+            resultado = enviar_seleccion(EnviarLote(ids=[documento.id], perfil_esperado="perfil-a", **codigos), db)
+        assert resultado.enviados == 1
+        assert enviados == [vista]
+        assert vista["WorkflowCodigo"] == "FLUJO_EDITADO"
+        assert vista["TransaccionSubtipoCodigo"] == "FC_EDITADO"
+        assert vista["CondicionPagoCodigo"] == "CONTADO"
 
 
 def test_cambio_del_subtipo_corta_el_lote_antes_de_contactar_erp():

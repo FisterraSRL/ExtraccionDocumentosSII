@@ -30,7 +30,7 @@ def test_el_lote_conserva_el_perfil_confirmado():
             datos = {"activo": "perfil-a", "perfiles": [{"id": "perfil-a", "nombre": "Perfil A"}]}
         elif path == "/api/finnegans/parametros-envio":
             datos = {"empresa_codigo": "", "workflow_codigo": "FLUJO_PRUEBA",
-                     "subtipo_codigo": "FC"}
+                     "subtipo_codigo": "FC", "condicion_pago_codigo": "30D"}
         elif path == "/api/finnegans/empresas-permitidas":
             datos = {"perfil": "perfil-a", "empresas": [{"codigo": "EMPRESA_A", "nombre": "Empresa A"}]}
         elif path == "/api/empresas":
@@ -44,7 +44,8 @@ def test_el_lote_conserva_el_perfil_confirmado():
             vistas.append(consulta)
             datos = {"EmpresaCodigo": consulta["empresa_codigo"][0],
                      "WorkflowCodigo": consulta["workflow_codigo"][0],
-                     "TransaccionSubtipoCodigo": "FC", "CondicionPagoCodigo": "CONTADO"}
+                     "TransaccionSubtipoCodigo": consulta["subtipo_codigo"][0],
+                     "CondicionPagoCodigo": consulta["condicion_pago_codigo"][0]}
             encabezados["X-Perfil-Finnegans"] = "perfil-a"
         elif path == "/api/documents/send":
             envios.append(ruta.request.post_data_json)
@@ -71,9 +72,10 @@ def test_el_lote_conserva_el_perfil_confirmado():
         pagina.get_by_label("Empresa Destino").locator('option[value="EMPRESA_A"]').wait_for(state="attached")
         assert pagina.get_by_label("Empresa Destino").input_value() == ""
         assert pagina.get_by_label("Workflow").input_value() == "FLUJO_PRUEBA"
-        assert not pagina.get_by_label("Workflow").is_editable()
+        assert pagina.get_by_label("Workflow").is_editable()
         assert pagina.get_by_label("Código tipo documento").input_value() == "FC"
-        assert not pagina.get_by_label("Código tipo documento").is_editable()
+        assert pagina.get_by_label("Código tipo documento").is_editable()
+        assert pagina.get_by_label("Condición de pago").input_value() == "30D"
         pagina.get_by_label("Empresa Destino").select_option("EMPRESA_A")
         for ancho, alto in [(1366, 768), (390, 844)]:
             pagina.set_viewport_size({"width": ancho, "height": alto})
@@ -95,14 +97,17 @@ def test_el_lote_conserva_el_perfil_confirmado():
         assert pagina.get_by_label("Workflow").input_value() == "FLUJO_PRUEBA"
         assert pagina.locator('input[data-action="select"][data-id="1"]').is_checked()
         vistas.clear()
+        pagina.get_by_label("Workflow").fill("FLUJO_EDITADO")
+        pagina.get_by_label("Código tipo documento").fill("FC_EDITADO")
+        pagina.get_by_label("Condición de pago").fill("CONTADO")
         pagina.locator("#enviarTodoBtn").click()
         pagina.locator("#confirmOkBtn").click()
         pagina.wait_for_function("document.querySelector('#toast').textContent.includes('1 enviado')")
-        assert vistas == [{"empresa_codigo": ["EMPRESA_A"], "workflow_codigo": ["FLUJO_PRUEBA"]}]
+        assert vistas == [{"empresa_codigo": ["EMPRESA_A"], "workflow_codigo": ["FLUJO_EDITADO"],
+                           "subtipo_codigo": ["FC_EDITADO"], "condicion_pago_codigo": ["CONTADO"]}]
         assert envios == [{"ids": [1], "perfil_esperado": "perfil-a",
-                           "empresa_codigo": "EMPRESA_A", "workflow_codigo": "FLUJO_PRUEBA",
-                           "subtipo_codigo_esperado": "FC",
-                           "condicion_pago_codigo_esperado": "CONTADO"}]
+                           "empresa_codigo": "EMPRESA_A", "workflow_codigo": "FLUJO_EDITADO",
+                           "subtipo_codigo": "FC_EDITADO", "condicion_pago_codigo": "CONTADO"}]
         navegador.close()
 
 
@@ -122,7 +127,8 @@ def test_fallo_de_vista_previa_muestra_error_y_no_habilita_envio():
         datos = {
             "/api/sesion": {"autenticado": True, "configurada": True, "sin_login": True},
             "/api/version": {"version": "prueba"},
-            "/api/finnegans/parametros-envio": {"empresa_codigo":"", "workflow_codigo":"FLUJO_BASE"},
+            "/api/finnegans/parametros-envio": {"empresa_codigo":"", "workflow_codigo":"FLUJO_BASE",
+                                               "subtipo_codigo":"FC", "condicion_pago_codigo":"30D"},
             "/api/finnegans/empresas-permitidas": {"perfil":"perfil-a", "empresas":[{"codigo":"EMPRESA_A","nombre":"Empresa A"}]},
             "/api/certificados-disponibles": {"activo":"perfil-a", "perfiles":[{"id":"perfil-a","nombre":"Perfil A"}]},
             "/api/configuracion/sii": {"nombre_activo": "Perfil de prueba"},
