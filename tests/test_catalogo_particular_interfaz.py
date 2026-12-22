@@ -35,7 +35,11 @@ def test_bandeja_asegura_catalogo_particular_al_seleccionar_empresa():
             datos = {"workflow_codigo": "PRUEBA", "subtipo_codigo": "FC",
                      "condicion_pago_codigo": "CONTADO" if rut == "11111111-1" else "30D"}
         elif url.path == "/api/finnegans/empresas-permitidas":
-            datos = {"perfil": "perfil-prueba", "empresas": []}
+            rut = parse_qs(url.query).get("empresa_rut", [""])[0]
+            sucursal = ({"codigo": "ALT", "nombre": "Base particular S.p.A."}
+                        if rut == "11111111-1" else
+                        {"codigo": "CERT", "nombre": "Base del certificado"})
+            datos = {"perfil": "perfil-prueba", "empresas": [sucursal]}
         elif url.path == "/api/documents":
             datos = []
         else:
@@ -54,6 +58,9 @@ def test_bandeja_asegura_catalogo_particular_al_seleccionar_empresa():
         origen = pagina.locator("#empresaSelect")
         origen.locator('option[value="11111111-1"]').wait_for(state="attached")
         origen.select_option("11111111-1")
+        destino = pagina.locator("#empresaDestino")
+        expect(destino).to_have_value("ALT")
+        assert destino.locator("option[value=CERT]").count() == 0
         condicion = pagina.get_by_role("textbox", name="Condición de pago")
         expect(condicion).to_have_value("CONTADO")
         expect(condicion).to_be_editable()
@@ -61,6 +68,8 @@ def test_bandeja_asegura_catalogo_particular_al_seleccionar_empresa():
         pagina.wait_for_function("document.querySelector('#productosEstado').textContent.includes('3 productos')")
         assert ("/api/productos/asegurar", "11111111-1") in consultas
         origen.select_option("22222222-2")
+        expect(destino).to_have_value("CERT")
+        assert destino.locator("option[value=ALT]").count() == 0
         expect(condicion).to_have_value("30D")
         pagina.wait_for_function("document.querySelector('#productosEstado').textContent.includes('7 productos')")
         assert ("/api/productos/estado", "22222222-2") in consultas

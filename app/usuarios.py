@@ -115,7 +115,7 @@ def empresas_finnegans(perfil_id: str, empresa_rut: str | None = None) -> list[d
         cliente = FinnegansClient(contexto, client_id, client_secret)
         filas = cliente.catalogo("empresaSucursal")
     except (configuracion_sii.ConfiguracionSIIError, FinnegansAPIError, FinnegansConfigError) as exc:
-        raise HTTPException(status_code=503, detail="No se pudieron consultar las empresas de Finnegans para este certificado.") from exc
+        raise HTTPException(status_code=503, detail="No se pudieron consultar las sucursales de Finnegans. Revisá las credenciales de la base configurada.") from exc
     empresas = []
     for fila in filas:
         if not isinstance(fila, dict):
@@ -123,9 +123,12 @@ def empresas_finnegans(perfil_id: str, empresa_rut: str | None = None) -> list[d
         codigo = str(fila.get("codigo") or fila.get("Codigo") or "").strip()
         if not codigo or fila.get("Activo") is False or fila.get("activo") is False:
             continue
-        nombre = str(fila.get("nombre") or fila.get("Nombre") or codigo).strip()
-        empresa = {"codigo": codigo, "nombre": nombre}
-        rut = str(fila.get("CUIT") or fila.get("cuit") or "").strip()
+        descripcion = str(fila.get("descripcion") or fila.get("Descripcion") or "").strip()
+        nombre = str(fila.get("nombre") or fila.get("Nombre") or fila.get("Empresa") or descripcion).strip()
+        empresa = {"codigo": codigo, "nombre": nombre or codigo}
+        if descripcion and descripcion != nombre:
+            empresa["descripcion"] = descripcion
+        rut = str(fila.get("CUIT") or fila.get("cuit") or fila.get("RUT") or fila.get("rut") or "").strip()
         if rut:
             empresa["rut"] = rut
         empresas.append(empresa)
@@ -160,6 +163,8 @@ def sugerir_empresa_finnegans(principal: Principal, db: Session, perfil_id: str,
         raise HTTPException(status_code=403, detail="No tenés acceso a esta empresa del SII.")
     permitidas = empresas_permitidas(principal, db, perfil_id, empresa_rut)
     codigos = {empresa["codigo"] for empresa in permitidas}
+    if not codigos:
+        return ""
     rut_normalizado = re.sub(r"[^0-9kK]", "", empresa_rut).upper()
     directas = [empresa["codigo"] for empresa in permitidas
                 if re.sub(r"[^0-9kK]", "", empresa.get("rut", "")).upper() == rut_normalizado]

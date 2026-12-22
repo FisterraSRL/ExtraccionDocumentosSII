@@ -789,9 +789,8 @@
       cargarPerfilActivo();
       asociacionesCache.clear();
       restablecerDestino();
-      cargarParametrosEnvio();
-      cargarEstadoProductos();
       empresaActual = "";
+      cargarParametrosEnvio();
       try { localStorage.removeItem("empresaActual"); } catch(err){}
       empresas = [];
       limpiarTableros();
@@ -942,10 +941,9 @@
     return comprobarSesion().then(function(hay){
       if(!hay){ mostrarLogin(true); return; }
       mostrarLogin(false);
-      cargarParametrosEnvio();
       loadVersion();
       cargarPerfilActivo();
-      return loadEmpresas().then(restaurarBandeja);
+      return loadEmpresas(true).then(restaurarBandeja);
     });
   }
 
@@ -984,7 +982,7 @@
     }).catch(function(){ document.getElementById("perfilActivo").hidden = true; });
   }
 
-  function loadEmpresas(){
+  function loadEmpresas(cargarDestino){
     return apiFetch("/api/empresas", {cache:"no-store"}).then(function(r){
       var rutAnterior = empresaActual;
       empresas = (r.ok && r.data) ? r.data : [];
@@ -994,7 +992,8 @@
       }
       renderEmpresas();
       actualizarBotonSync();
-      if(rutAnterior !== empresaActual) cargarParametrosEnvio();
+      if(rutAnterior !== empresaActual) restablecerDestino();
+      if(cargarDestino || rutAnterior !== empresaActual) cargarParametrosEnvio();
       else sugerirDestino();
       cargarEstadoProductos();
     });
@@ -1575,33 +1574,42 @@
       .toUpperCase().replace(/[^A-Z0-9]/g, "");
   }
 
+  function normalizarRazonSocial(valor){
+    return normalizarNombre((valor || "").trim()
+      .replace(/[\s,]+(?:S\.?\s*P\.?\s*A\.?|S\.?\s*A\.?|LTDA\.?|LIMITADA|E\.?\s*I\.?\s*R\.?\s*L\.?)$/i, ""));
+  }
+
   function unica(candidatas){
     return candidatas.length === 1 ? candidatas[0] : null;
   }
 
   function sugerenciaLocal(empresa){
     var rut = normalizarRut(empresa.rut);
-    var nombre = normalizarNombre(empresa.nombre || empresa.nombre_mostrado);
-    var porRut = unica(destinosPermitidos.filter(function(destino){
-      return destino.rut && normalizarRut(destino.rut) === rut;
-    }));
-    if(porRut) return porRut;
+    var nombre = normalizarRazonSocial(empresa.nombre || empresa.nombre_mostrado);
+    var coincidenciasRut = destinosPermitidos.filter(function(destino){
+      return rut && destino.rut && normalizarRut(destino.rut) === rut;
+    });
+    if(coincidenciasRut.length) return unica(coincidenciasRut);
     var porCodigo = unica(destinosPermitidos.filter(function(destino){
       var codigo = normalizarNombre(destino.codigo);
       return codigo && (codigo === rut || codigo === nombre ||
-        (codigo.length >= 5 && nombre.startsWith(codigo)));
+        (codigo.length >= 5 && nombre.startsWith(codigo) && !/^\d+[K]?$/.test(codigo)));
     }));
     if(porCodigo) return porCodigo;
     var porNombre = unica(destinosPermitidos.filter(function(destino){
-      return nombre && normalizarNombre(destino.nombre) === nombre;
+      return nombre && [destino.nombre, destino.descripcion].some(function(valor){
+        return normalizarRazonSocial(valor) === nombre;
+      });
     }));
     if(porNombre) return porNombre;
     return unica(destinosPermitidos.filter(function(destino){
-      var descripcion = normalizarNombre(destino.nombre);
-      var corta = Math.min(nombre.length, descripcion.length);
-      var larga = Math.max(nombre.length, descripcion.length);
-      return corta >= 8 && corta / larga >= .72 &&
-        (nombre.includes(descripcion) || descripcion.includes(nombre));
+      return [destino.nombre, destino.descripcion].some(function(valor){
+        var descripcion = normalizarRazonSocial(valor);
+        var corta = Math.min(nombre.length, descripcion.length);
+        var larga = Math.max(nombre.length, descripcion.length);
+        return corta >= 8 && corta / larga >= .72 &&
+          (nombre.includes(descripcion) || descripcion.includes(nombre));
+      });
     }));
   }
 
@@ -1620,6 +1628,7 @@
     var consulta = ++consultaSugerencia;
     var sugerida = sugerenciaLocal(origen);
     if(sugerida) seleccionarDestinoSugerido(sugerida.codigo);
+    if(destinosPermitidos.some(function(e){ return e.rut && normalizarRut(e.rut) === normalizarRut(origen.rut); })) return;
     apiFetch("/api/finnegans/sugerencia-empresa?empresa_rut=" + encodeURIComponent(empresaActual),
              {cache:"no-store"}).then(function(r){
       if(consulta !== consultaSugerencia || origen.rut !== empresaActual || destinoManual || !r.ok) return;
@@ -1641,24 +1650,27 @@
     destinosPermitidos = [];
     delete empresaDestino.dataset.sugeridaPara;
     document.getElementById("empresaDestinoSugerencia").hidden = true;
+    var inicial = document.createElement("option");
+    inicial.value = "";
+    inicial.textContent = "Cargando empresas de Finnegans…";
     empresaDestino.disabled = true;
-    return Promise.all([
-      apiFetch("/api/finnegans/parametros-envio" + sufijo, {cache:"no-store"}),
-      apiFetch("/api/finnegans/empresas-permitidas" + sufijo, {cache:"no-store"})
-    ]).then(function(respuestas){
+    empresaDestino.replaceChildren(inicial);
+    var parametros = apiFetch("/api/finnegans/parametros-envio" + sufijo, {cache:"no-store"}).then(function(respuesta){
       if(consulta !== consultaDestinos) return;
-      var parametros = respuestas[0], permitidas = respuestas[1];
-      if(!parametros.ok) throw new Error(parametros.data.detail || "No se pudieron consultar los parámetros del certificado.");
-      workflowCodigo.value = parametros.data.workflow_codigo || "";
-      subtipoCodigo.value = parametros.data.subtipo_codigo || "";
-      condicionPagoCodigo.value = parametros.data.condicion_pago_codigo || "";
-      empresaDestino.replaceChildren();
-      var inicial = document.createElement("option");
-      inicial.value = "";
-      inicial.textContent = "Seleccioná una empresa permitida";
-      empresaDestino.appendChild(inicial);
+      if(!respuesta.ok) throw new Error(respuesta.data.detail || "No se pudieron consultar los parámetros de envío.");
+      workflowCodigo.value = respuesta.data.workflow_codigo || "";
+      subtipoCodigo.value = respuesta.data.subtipo_codigo || "";
+      condicionPagoCodigo.value = respuesta.data.condicion_pago_codigo || "";
+    }).catch(function(error){
+      if(consulta === consultaDestinos) showToast(error.message || "No se pudieron consultar los parámetros de envío.", true);
+    }).finally(function(){
+      if(consulta === consultaDestinos) campos.forEach(function(campo){ campo.disabled = false; });
+    });
+    var destinos = apiFetch("/api/finnegans/empresas-permitidas" + sufijo, {cache:"no-store"}).then(function(permitidas){
+      if(consulta !== consultaDestinos) return;
       if(!permitidas.ok) throw new Error(permitidas.data.detail || "No se pudieron consultar las empresas permitidas.");
       destinosPermitidos = permitidas.data.empresas || [];
+      inicial.textContent = destinosPermitidos.length ? "Seleccioná una empresa permitida" : "Sin empresas Finnegans permitidas";
       destinosPermitidos.forEach(function(empresa){
         var opcion = document.createElement("option");
         opcion.value = empresa.codigo;
@@ -1666,14 +1678,14 @@
         empresaDestino.appendChild(opcion);
       });
       empresaDestino.value = Array.from(empresaDestino.options).some(function(o){ return o.value === anterior; }) ? anterior : "";
-      empresaDestino.disabled = false;
-      if(!destinosPermitidos.length) showToast("No hay empresas Finnegans permitidas para este certificado.", true);
+      empresaDestino.disabled = !destinosPermitidos.length;
       sugerirDestino();
     }).catch(function(error){
-      if(consulta === consultaDestinos) showToast(error.message || "No se pudieron cargar las empresas destino.", true);
-    }).finally(function(){
-      if(consulta === consultaDestinos) campos.forEach(function(campo){ campo.disabled = false; });
+      if(consulta !== consultaDestinos) return;
+      inicial.textContent = "No se pudieron cargar las empresas";
+      showToast(error.message || "No se pudieron cargar las empresas destino.", true);
     });
+    return Promise.all([parametros, destinos]);
   }
 
   function restablecerDestino(){
@@ -2135,10 +2147,9 @@
         cambiarVisibilidadPassword("loginPassword", "mostrarLoginPassword", false);
         actualizarAccesos(!!r.data.administrador);
         mostrarLogin(false);
-        cargarParametrosEnvio();
         loadVersion();
         cargarPerfilActivo();
-        return loadEmpresas().then(restaurarBandeja);
+        return loadEmpresas(true).then(restaurarBandeja);
       }
       err.hidden = false;
       err.textContent = r.data.detail || ("No se pudo ingresar (error " + r.status + ")");

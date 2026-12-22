@@ -562,11 +562,13 @@ class FinnegansClient:
                 self._autenticar()
 
                 def leer_empresa(empresa: dict) -> tuple[str, dict | str | None]:
-                    codigo = str(empresa.get("codigo") or "")
+                    if not isinstance(empresa, dict) or empresa.get("Activo") is False or empresa.get("activo") is False:
+                        return "", None
+                    codigo = str(empresa.get("codigo") or empresa.get("Codigo") or "").strip()
                     if not codigo:
                         return "", None
                     detalle = self._pedir(
-                        "GET", f"empresaSucursal/{urllib.parse.quote(codigo)}", timeout=30
+                        "GET", f"empresaSucursal/{urllib.parse.quote(codigo, safe='')}", timeout=30
                     )
                     return codigo, detalle
 
@@ -575,10 +577,11 @@ class FinnegansClient:
                     trabajos = [ejecutor.submit(leer_empresa, empresa) for empresa in empresas]
                     for trabajo in as_completed(trabajos):
                         codigo, detalle = trabajo.result()
-                        if not isinstance(detalle, dict) or not detalle.get("Activo"):
+                        if not isinstance(detalle, dict) or detalle.get("Activo", detalle.get("activo", True)) is False:
                             continue
                         clave = re.sub(
-                            r"[^0-9kK]", "", str(detalle.get("CUIT") or "")
+                            r"[^0-9kK]", "", str(detalle.get("CUIT") or detalle.get("cuit") or
+                                                detalle.get("RUT") or detalle.get("rut") or "")
                         ).upper()
                         if clave:
                             candidatos.setdefault(clave, []).append(codigo)

@@ -123,6 +123,33 @@ def test_destinos_alternos_exigen_asignacion_independiente():
         motor.dispose()
 
 
+def test_catalogo_alterno_muestra_razon_social_y_resuelve_rut_con_codigo_mayusculo(monkeypatch):
+    def pedir(cliente, metodo, ruta, timeout=90):
+        assert metodo == "GET"
+        if ruta == "empresaSucursal/list":
+            return ([{"Codigo": "ALT", "Empresa": "Sucursal alternativa"}]
+                    if cliente._client_id == "id-alterno" else
+                    [{"codigo": "BASE", "nombre": "Sucursal del certificado", "activo": True}])
+        assert cliente._client_id == "id-alterno"
+        assert ruta == "empresaSucursal/ALT"
+        return {"Activo": True, "CUIT": "11.111.111-1"}
+
+    monkeypatch.setattr(configuracion_sii, "_leer_perfiles", _perfiles)
+    monkeypatch.setattr(usuarios, "_cache_empresas", {})
+    monkeypatch.setattr(usuarios.FinnegansClient, "_pedir", pedir)
+    monkeypatch.setattr(usuarios.FinnegansClient, "_autenticar", lambda _: "token-de-prueba")
+    perfil = "certificado-prueba"
+    assert usuarios.empresas_finnegans(perfil, "22222222-2") == [
+        {"codigo": "BASE", "nombre": "Sucursal del certificado"},
+    ]
+    assert usuarios.empresas_finnegans(perfil, "11111111-1") == [
+        {"codigo": "ALT", "nombre": "Sucursal alternativa"},
+    ]
+    assert usuarios.FinnegansClient(
+        *configuracion_sii.credenciales_finnegans_para_empresa(perfil, "11111111-1")
+    ).empresa_para_rut("11111111-1") == "ALT"
+
+
 def test_equivalencias_se_guardan_en_la_base_de_la_empresa_seleccionada():
     motor = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(motor)
