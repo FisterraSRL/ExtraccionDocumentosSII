@@ -110,6 +110,7 @@ def test_bandeja_limpia_todos_los_folios_elegibles_aunque_haya_filtros():
         for folio, estado in [(101, "pendiente"), (102, "error"), (103, "enviado")]
     ]
     solicitudes = []
+    nombres = []
 
     def responder(ruta):
         path = urlparse(ruta.request.url).path
@@ -117,6 +118,9 @@ def test_bandeja_limpia_todos_los_folios_elegibles_aunque_haya_filtros():
             solicitudes.append(ruta.request.post_data_json)
             docs[:] = [doc for doc in docs if doc["estado"] == "enviado"]
             datos = {"eliminados": 2}
+        elif path == f"/api/empresas/{rut}" and ruta.request.method == "PATCH":
+            nombres.append(ruta.request.post_data_json["nombre"])
+            datos = {"nombre": nombres[-1]}
         else:
             datos = {
                 "/api/sesion": {"autenticado": True, "sin_login": True},
@@ -133,6 +137,8 @@ def test_bandeja_limpia_todos_los_folios_elegibles_aunque_haya_filtros():
         pagina = navegador.new_page()
         html = Path(__file__).parents[1] / "app" / "static" / "index.html"
         pagina.route("http://test.local/", lambda ruta: ruta.fulfill(path=html, content_type="text/html"))
+        pagina.route("**/dialogos.js", lambda ruta: ruta.fulfill(path=html.with_name("dialogos.js")))
+        pagina.route("**/dialogos.css", lambda ruta: ruta.fulfill(path=html.with_name("dialogos.css")))
         pagina.route("**/api/**", responder)
         pagina.goto("http://test.local/")
         pagina.get_by_label("Empresa a consultar").select_option(rut)
@@ -144,14 +150,27 @@ def test_bandeja_limpia_todos_los_folios_elegibles_aunque_haya_filtros():
         expect(pagina.get_by_text("Folio 102")).to_be_visible()
         buscar.fill("103")
         limpiar = pagina.get_by_role("button", name="Limpiar folios pendientes y con error")
-        limpiar.click()  # Playwright descarta por defecto el diálogo.
-        assert solicitudes == []
-        pagina.once("dialog", lambda dialogo: dialogo.accept())
         limpiar.click()
+        dialogo = pagina.get_by_role("dialog", name="Limpiar folios pendientes y con error")
+        expect(dialogo).to_contain_text("Se quitarán 2 folios")
+        expect(dialogo.get_by_role("button", name="Cancelar")).to_be_focused()
+        pagina.keyboard.press("Escape")
+        expect(dialogo).to_be_hidden()
+        assert solicitudes == []
+        limpiar.click()
+        dialogo.get_by_role("button", name="Limpiar folios").click()
         expect(pagina.get_by_text("2 folios eliminados", exact=False)).to_be_visible()
         assert solicitudes == [{"perfil_esperado": "perfil", "documentos_esperados": 2}]
         pagina.get_by_role("button", name="Limpiar filtros").click()
         expect(pagina.get_by_text("Folio 103")).to_be_visible()
         expect(pagina.get_by_text("Folio 101")).to_have_count(0)
         expect(pagina.get_by_text("Folio 102")).to_have_count(0)
+        pagina.get_by_role("button", name="Ponerle nombre").click()
+        renombrar = pagina.get_by_role("dialog", name="Ponerle nombre a la empresa")
+        campo = renombrar.get_by_role("textbox", name="Nombre de la empresa")
+        expect(campo).to_be_focused()
+        campo.fill("Nombre editado")
+        campo.press("Enter")
+        expect(pagina.get_by_text("Nombre guardado.")).to_be_visible()
+        assert nombres == ["Nombre editado"]
         navegador.close()

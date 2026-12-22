@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from app import auth
 from app.main import app
@@ -31,7 +31,8 @@ def test_indice_y_busqueda_del_manual():
         ))
         pagina.goto("http://test.local/manual")
         assert pagina.locator(".capitulo:visible").count() == 10
-        assert pagina.locator("#manualVersion").inner_text() == "v" + __version__
+        expect(pagina.locator("#manualVersion")).to_have_text("v" + __version__, use_inner_text=True)
+        expect(pagina.locator("#manualVersion")).to_be_visible()
 
         buscador = pagina.get_by_role("searchbox", name="Buscar en el manual")
         buscador.fill("No encuentro un producto Finnegans")

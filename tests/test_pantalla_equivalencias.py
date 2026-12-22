@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def test_seleccion_y_confirmacion():
@@ -23,14 +23,20 @@ def test_seleccion_y_confirmacion():
     with sync_playwright() as playwright:
         navegador = playwright.chromium.launch(headless=True)
         pagina = navegador.new_page()
+        estaticos = Path(__file__).parents[1] / "app" / "static"
         pagina.route("http://test.local/equivalencias", lambda ruta: ruta.fulfill(
             status=200, content_type="text/html",
-            body=(Path(__file__).parents[1] / "app" / "static" / "equivalencias.html").read_text(encoding="utf-8"),
+            path=estaticos / "equivalencias.html",
         ))
+        pagina.route("**/dialogos.js", lambda ruta: ruta.fulfill(path=estaticos / "dialogos.js"))
+        pagina.route("**/dialogos.css", lambda ruta: ruta.fulfill(path=estaticos / "dialogos.css"))
         pagina.route("**/api/empresas", lambda ruta: ruta.fulfill(
             status=200, content_type="application/json",
-            body=json.dumps([{"rut": "11111111-1", "nombre_mostrado": "Empresa de prueba",
-                              "usa_otra_base_finnegans": False}]),
+            body=json.dumps([
+                {"rut": "11111111-1", "nombre_mostrado": "Empresa de prueba",
+                 "usa_otra_base_finnegans": False},
+                {"rut": "22222222-2", "nombre_mostrado": "Otra empresa"},
+            ]),
         ))
         pagina.route("**/api/productos/estado?*", lambda ruta: ruta.fulfill(
             status=200, content_type="application/json",
@@ -64,6 +70,12 @@ def test_seleccion_y_confirmacion():
         segunda.get_by_role("button", name="Cemento especial").click()
         assert not guardadas
         assert pagina.get_by_text("2 relaciones pendientes de guardar").is_visible()
+        empresa = pagina.locator("#empresaSii")
+        empresa.select_option("22222222-2")
+        dialogo = pagina.get_by_role("dialog", name="Cambiar de empresa")
+        dialogo.get_by_role("button", name="Cancelar").click()
+        expect(empresa).to_have_value("11111111-1")
+        expect(pagina.get_by_text("2 relaciones pendientes de guardar")).to_be_visible()
         pagina.get_by_role("button", name="Guardar relaciones").click()
         pagina.get_by_text("2 relaciones guardadas correctamente.").wait_for()
         assert len(guardadas) == 1

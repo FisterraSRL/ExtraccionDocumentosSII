@@ -446,6 +446,18 @@ def icono_configuracion() -> FileResponse:
     return FileResponse(STATIC_DIR / "configuracion-icon.jpg", media_type="image/jpeg")
 
 
+@app.get("/dialogos.css", include_in_schema=False)
+def estilos_dialogos() -> FileResponse:
+    return FileResponse(STATIC_DIR / "dialogos.css", media_type="text/css",
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/dialogos.js", include_in_schema=False)
+def script_dialogos() -> FileResponse:
+    return FileResponse(STATIC_DIR / "dialogos.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.get("/", include_in_schema=False)
 def portal() -> FileResponse:
     """Sirve el portal (Bandeja SII) directamente desde el backend, mismo origen que

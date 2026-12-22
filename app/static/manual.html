@@ -9,7 +9,7 @@
     *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}a{color:#0a2f43;text-underline-offset:3px}button,input{font:inherit}
     .barra{background:#0a2f43;color:#fff}.barra-interior{max-width:1180px;margin:auto;padding:12px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
     .marca{font-size:.74rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase}.barra a{color:#fff;margin-left:auto;font-size:.82rem;font-weight:700}
-    .contenedor{max-width:1180px;margin:auto;padding:36px 24px 80px}.etiqueta{color:#c61c28;font-size:.78rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+    .contenedor{max-width:1180px;margin:auto;padding:36px 24px 80px}.etiqueta{color:#c61c28;font-size:.78rem;font-weight:800;letter-spacing:.1em}
     h1{font-size:clamp(2.3rem,5vw,4rem);line-height:1.06;margin:8px 0 14px;color:#c61c28}h1 span{display:block;color:#22375e;font-weight:400}
     .introduccion{max-width:760px;color:#536b7a;font-size:1rem;line-height:1.65;margin:0 0 24px}
     .ruta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 30px;padding:0;list-style:none;counter-reset:ruta}
@@ -38,7 +38,7 @@
 <body>
 <header class="barra"><div class="barra-interior"><span class="marca">Documentos SII · Manual de uso</span><a href="/">← Volver a la bandeja</a></div></header>
 <main class="contenedor">
-  <span class="etiqueta">Guía de trabajo</span>
+  <span class="etiqueta" id="manualVersion" hidden></span>
   <h1>Manual de uso<span>del sistema</span></h1>
   <p class="introduccion">Desde la selección del certificado hasta el envío a Finnegans. Buscá un tema, elegilo en el índice y seguí los pasos de la pantalla.</p>
   <ol class="ruta" aria-label="Recorrido principal"><li>Ingresar y elegir certificado</li><li>Elegir empresa y sincronizar</li><li>Revisar documentos y productos</li><li>Confirmar envío a Finnegans</li></ol>
@@ -70,8 +70,13 @@
 
       <article class="capitulo" id="preparar">
         <div class="capitulo-encabezado"><span class="numero">02</span><h2>Preparar la bandeja</h2></div>
-        <ol><li>Desde el engranaje de la barra superior, elegí el <strong>certificado SII</strong> y pulsá <strong>Usar este certificado</strong>. Al volver a la bandeja se cargan las empresas que podés consultar con ese perfil.</li><li>En <strong>Empresa del certificado</strong>, seleccioná la empresa cuyos documentos querés consultar. Podés escribir su nombre o RUT para encontrarla.</li><li>Revisá <strong>Empresa destino Finnegans</strong>, <strong>Workflow</strong>, <strong>Código tipo documento</strong> y <strong>Condición de pago</strong>. La empresa o el certificado aportan los tres códigos sugeridos. Podés editarlos en la bandeja y la aplicación usará lo que ingresaste en la vista previa y en todo el lote que confirmes.</li></ol>
-        <p><strong>Ponerle nombre</strong> permite identificar una empresa que el SII muestra solo por RUT. La bandeja recuerda los documentos ya guardados cuando navegás entre pantallas o cambiás de empresa.</p>
+        <ol>
+          <li>En <strong>Certificado SII</strong>, elegí el certificado con el que querés trabajar. También podés elegirlo desde el engranaje y pulsar <strong>Usar este certificado</strong>.</li>
+          <li>En <strong>Empresa del certificado</strong>, buscá por nombre o RUT y elegí la empresa cuyos documentos querés consultar.</li>
+          <li>Revisá <strong>Empresa destino Finnegans</strong>. La bandeja marca como <strong>Sugerida</strong> una sucursal permitida cuando encuentra una coincidencia clara por RUT, código o razón social. Podés cambiarla o elegirla manualmente si el selector queda vacío. Si la empresa usa otra base Finnegans, el selector carga las sucursales con las credenciales de esa empresa.</li>
+          <li>Revisá <strong>Workflow</strong>, <strong>Código tipo documento</strong> y <strong>Condición de pago</strong>. La bandeja propone los códigos de la empresa si usa una base propia y toma del certificado los que falten. Podés editar los tres campos.</li>
+        </ol>
+        <p><strong>Ponerle nombre</strong> permite identificar una empresa que el SII muestra solo por RUT. Si el certificado obtuvo nuevas autorizaciones, usá <strong>Actualizar empresas del certificado</strong> junto al selector para volver a consultar la lista del SII.</p>
       </article>
 
       <article class="capitulo" id="sincronizar">
@@ -84,28 +89,34 @@
       <article class="capitulo" id="revisar">
         <div class="capitulo-encabezado"><span class="numero">04</span><h2>Revisar documentos y PDF</h2></div>
         <p>Los cuadros superiores muestran pendientes, enviados, errores y total de la empresa seleccionada. Las solapas <strong>Todos</strong>, <strong>Pendientes</strong>, <strong>Enviados</strong> y <strong>Con error</strong> separan los estados.</p>
-        <ol><li>Buscá por proveedor, RUT o folio. El selector de tipo de documento también admite escritura para filtrar opciones.</li><li>Abrí una fila con la flecha de la derecha para consultar ítems, importes, impuestos y productos asignados.</li><li>Usá <strong>Ver documento (PDF)</strong> o <strong>Abrir en otra pestaña</strong> para comparar con el original disponible en SII o GDExpress.</li></ol>
+        <ol><li>Buscá por proveedor, RUT o folio. Podés escribir en el selector de tipo de documento. Usá el icono <strong>Limpiar filtros</strong> para restablecer la búsqueda y <strong>Ampliar listado</strong> para ver más filas.</li><li>Abrí una fila con la flecha de la derecha para consultar ítems, importes, impuestos y productos asignados.</li><li>Usá <strong>Ver documento (PDF)</strong> o <strong>Abrir en otra pestaña</strong> para comparar con el original disponible en SII o GDExpress.</li></ol>
         <div class="nota">Algunas empresas o documentos no ofrecen PDF ni detalle de ítems en el Portal FE del SII. El administrador puede configurar GDExpress para las empresas que tengan acceso a ese servicio.</div>
       </article>
 
       <article class="capitulo" id="productos">
         <div class="capitulo-encabezado"><span class="numero">05</span><h2>Productos y equivalencias</h2></div>
-        <ol><li>En el detalle de cada documento, abrí el selector de <strong>Producto Finnegans</strong> de cada ítem.</li><li>Escribí parte del nombre o el código, elegí el producto correcto y repetí por cada ítem. El selector usa el catálogo de la base Finnegans que corresponde a la empresa SII elegida.</li><li>Para administrar varias relaciones por descripción, entrá al <strong>icono de equivalencias</strong> de la barra superior. Seleccioná primero la empresa SII; podés elegir varios productos y guardarlos juntos al final de la grilla.</li></ol>
+        <ol><li>En el detalle de cada documento, abrí el selector de <strong>Producto Finnegans</strong> de cada ítem.</li><li>Escribí parte del nombre o el código y elegí el producto. Si necesitás quitarlo, usá la <strong>×</strong> junto al selector.</li><li>Para administrar varias relaciones por descripción, entrá al <strong>icono de equivalencias</strong> de la barra superior. Seleccioná la empresa SII, elegí un producto Finnegans en cada fila que quieras relacionar y pulsá <strong>Guardar relaciones</strong> al final de la grilla.</li></ol>
         <p>Las empresas con una base Finnegans particular tienen un catálogo propio; las demás comparten el catálogo del certificado. En <strong>Equivalencias</strong>, el botón <strong>Sincronizar productos</strong> o <strong>Resincronizar productos</strong> actualiza el catálogo que corresponde a la empresa seleccionada. La grilla muestra las descripciones de esa empresa y conserva las elecciones mientras buscás o cambiás de página. Revisá las sugerencias antes de guardarlas.</p>
         <div class="enlaces"><a href="/equivalencias">Abrir equivalencias</a></div>
       </article>
 
       <article class="capitulo" id="enviar">
         <div class="capitulo-encabezado"><span class="numero">06</span><h2>Enviar a Finnegans</h2></div>
-        <ol><li>Confirmá la <strong>Empresa destino Finnegans</strong>, el <strong>Workflow</strong> y el <strong>Código tipo documento</strong> de la parte superior. El destino debe estar entre los permitidos para tu usuario.</li><li>Marcá las casillas de los documentos pendientes que quieras enviar. Los documentos con error también se pueden reintentar después de corregirlos.</li><li>Pulsá <strong>Enviar a Finnegans</strong>. El diálogo muestra los documentos, el destino y la vista previa del JSON del <strong>primer</strong> documento. Esperá a que termine la validación.</li><li>Si los datos son correctos, confirmá con <strong>Enviar</strong> y revisá el resultado de cada documento.</li></ol>
-        <div class="nota alerta"><strong>Atención:</strong> confirmar el envío registra comprobantes en el ERP. La vista previa comprueba el primer documento; los demás se procesan uno por uno y pueden tener resultados distintos.</div>
+        <ol>
+          <li>Elegí la <strong>Empresa destino Finnegans</strong> permitida y completá <strong>Workflow</strong>, <strong>Código tipo documento</strong> y <strong>Condición de pago</strong>. La vista previa y todo el lote confirmado usan los valores visibles en la bandeja.</li>
+          <li>Marcá los documentos pendientes que quieras enviar. También podés reintentar los documentos con error después de corregirlos.</li>
+          <li>Pulsá <strong>Enviar a Finnegans</strong> y esperá la validación. Abrí <strong>Ver el JSON del primer documento</strong> para revisar cómo se enviará.</li>
+          <li>Si los datos son correctos, confirmá con <strong>Enviar</strong> y revisá el resultado de cada documento.</li>
+        </ol>
+        <div class="nota alerta">Confirmar el envío registra comprobantes en el ERP. La vista previa comprueba el primer documento. Los demás se procesan uno por uno y pueden tener resultados distintos.</div>
+        <details><summary>Qué revisar en el JSON</summary><p><code>EmpresaCodigo</code>, <code>WorkflowCodigo</code>, <code>TransaccionSubtipoCodigo</code> y <code>CondicionPagoCodigo</code> reflejan la selección y los campos de la bandeja. <code>Proveedor</code> usa el RUT completo sin puntos, guiones ni espacios. Cada línea lleva <code>"DimensionDistribucion": []</code> y el campo <code>Conceptos</code> se omite.</p></details>
       </article>
 
       <article class="capitulo" id="estados">
         <div class="capitulo-encabezado"><span class="numero">07</span><h2>Estados, errores y reenvío</h2></div>
         <div class="dos-columnas">
           <div class="mini"><h3>Pendiente</h3><p>Disponible para seleccionar y enviar.</p></div>
-          <div class="mini"><h3>Enviado</h3><p>Registrado en Finnegans. Si figura <strong>Otro método</strong>, el ERP ya lo tenía cargado.</p></div>
+          <div class="mini"><h3>Enviado</h3><p>Registrado en Finnegans. Si figura <strong>Otro método</strong>, el ERP ya lo tenía cargado. Usá <strong>Ver aviso del ERP</strong> si aparece el enlace.</p></div>
           <div class="mini"><h3>Con error</h3><p>Abrí <strong>Ver detalle</strong>, corregí el motivo y volvé a seleccionar el documento.</p></div>
           <div class="mini"><h3>Reenvío</h3><p>Solo para documentos enviados cuya carga fue eliminada primero en Finnegans.</p></div>
         </div>
@@ -115,16 +126,17 @@
 
       <article class="capitulo" id="certificados">
         <div class="capitulo-encabezado"><span class="numero">08</span><h2>Administrar certificados <small>· Solo administradores</small></h2></div>
-        <p>Desde el engranaje de la barra superior abrí la configuración. Allí podés consultar certificados, editar datos, cargar uno nuevo y elegir <strong>Usar este certificado</strong>. El formulario también guarda el Client_ID y Client_Secret asociados al perfil; los campos sensibles aparecen ocultos y tienen botón para mostrarlos temporalmente. Podés definir el workflow, el código tipo documento y la condición de pago predeterminados. Si la condición de pago queda vacía, se usa el código general. Si el código tipo documento queda vacío, se elige según el tipo SII de cada comprobante.</p>
+        <p>Desde el engranaje, pulsá <strong>Abrir configuración</strong>. Elegí un certificado de la lista para editarlo o pulsá <strong>+ Nuevo certificado</strong> para cargar el archivo <code>.pfx</code> o <code>.p12</code> con su contraseña y los datos del titular. Completá <strong>Client_ID</strong> y <strong>Client_Secret</strong> para conectar con Finnegans. Los campos sensibles tienen un botón <strong>Mostrar</strong>. Pulsá <strong>Guardar cambios</strong> y, para activarlo, <strong>Usar este certificado</strong>.</p>
+        <p>En el certificado podés definir el workflow, el código tipo documento y la condición de pago predeterminados. Si dejás vacíos el workflow o la condición de pago, la bandeja propone sus valores generales. Si el tipo de documento queda vacío, completalo en la bandeja antes de enviar.</p>
         <p>En <strong>Empresas del certificado</strong>, buscá la empresa por nombre o RUT y marcá <strong>Usa GDExpress</strong>. Ingresá su <strong>URL base de GDExpress</strong> y su <strong>AuthKey</strong>, y pulsá <strong>Guardar GDExpress</strong>. Si el proveedor solo ofrece HTTP, marcá <strong>Autorizar HTTP para esta empresa</strong> únicamente si aceptás que la AuthKey viajará sin cifrar. Un administrador puede mostrar la clave temporalmente.</p>
-        <p>Si una empresa trabaja con otra base de Finnegans, marcá <strong>Usa otra base Finnegans</strong>, completá su <strong>Client_ID</strong> y <strong>Client_Secret</strong> y, si corresponde, sus códigos de <strong>tipo de documento</strong>, <strong>workflow</strong> y <strong>condición de pago</strong>. Pulsá <strong>Guardar configuración Finnegans</strong>. Si dejás vacío un código, se usa el del certificado. Al desactivar la base alternativa, la empresa vuelve a usar los códigos y credenciales del certificado. Volvé a sincronizar los productos desde Equivalencias después de cambiar las credenciales.</p>
+        <p>Si una empresa trabaja con otra base de Finnegans, marcá <strong>Usa otra base Finnegans</strong>, completá su <strong>Client_ID</strong> y <strong>Client_Secret</strong> y, si corresponde, sus códigos de <strong>tipo de documento</strong>, <strong>workflow</strong> y <strong>condición de pago</strong>. Pulsá <strong>Guardar configuración Finnegans</strong>. Si dejás vacío un código, se propone el valor correspondiente del certificado. Para volver a usar la base del certificado, desmarcá la opción y pulsá <strong>Guardar cambio Finnegans</strong>. Después de cambiar las credenciales, actualizá el catálogo desde <strong>Equivalencias</strong>.</p>
         <p><strong>Eliminar certificado y facturas</strong> presenta primero cuántas empresas y facturas se quitarán. Borra los documentos de empresas exclusivas de ese certificado; los de empresas compartidas con otro certificado se conservan. Revisá el alcance antes de confirmar: no se puede deshacer desde la pantalla.</p>
         <div class="enlaces"><a href="/configuracion">Abrir configuración</a></div>
       </article>
 
       <article class="capitulo" id="usuarios">
         <div class="capitulo-encabezado"><span class="numero">09</span><h2>Administrar usuarios <small>· Solo administradores</small></h2></div>
-        <ol><li>Abrí el icono de usuario en la barra superior y elegí un usuario existente o pulsá <strong>+ Nuevo usuario</strong>.</li><li>Completá correo, rol, contraseña y estado de la cuenta.</li><li>Para usuarios comunes, marcá los certificados permitidos. En cada uno, elegí por separado <strong>Empresas del SII</strong> para la bandeja y <strong>Sucursales de Finnegans</strong> para el envío.</li><li>Pulsá <strong>Guardar usuario</strong>. Los administradores tienen acceso a todos los certificados y empresas.</li></ol>
+        <ol><li>Abrí el icono de usuario en la barra superior y elegí un usuario existente o pulsá <strong>+ Nuevo usuario</strong>.</li><li>Completá correo, rol, contraseña y estado de la cuenta.</li><li>Para usuarios comunes, marcá los certificados permitidos. En cada uno, elegí las <strong>Empresas del SII</strong> que verá en la bandeja y las <strong>Sucursales de Finnegans</strong> a las que podrá enviar con las credenciales del certificado. Para una empresa con base propia, asigná sus destinos en el recuadro <strong>Finnegans · nombre de la empresa</strong>.</li><li>Pulsá <strong>Guardar usuario</strong>. Los administradores tienen acceso a todos los certificados y empresas.</li></ol>
         <p>Los buscadores filtran las listas sin desmarcar casillas ya elegidas. Al modificar permisos o contraseña, la sesión anterior de ese usuario deja de ser válida.</p>
         <div class="enlaces"><a href="/usuarios">Abrir usuarios</a></div>
       </article>
@@ -132,6 +144,7 @@
       <article class="capitulo" id="problemas">
         <div class="capitulo-encabezado"><span class="numero">10</span><h2>Problemas frecuentes</h2></div>
         <details><summary>No aparece una empresa o un certificado</summary><p>Comprobá el certificado activo. Si el perfil o la empresa no figura en el selector, pedile a un administrador que revise la asignación del usuario y la lista de empresas de ese certificado.</p></details>
+        <details><summary>No aparece el destino que esperaba</summary><p>Confirmá la <strong>Empresa del certificado</strong> seleccionada y buscá la sucursal por nombre o código. Si el selector queda vacío o la sucursal falta, pedile a un administrador que revise las credenciales y los permisos de sucursales de la base que usa esa empresa.</p></details>
         <details><summary>La sincronización falla o tarda mucho</summary><p>Leé el mensaje que aparece en la bandeja. Si el SII no responde o limita la frecuencia de consultas, esperá y reintentá más tarde; los documentos que se alcanzaron a guardar permanecen en la base.</p></details>
         <details><summary>No se puede abrir un PDF</summary><p>Algunos documentos no están en el Portal de Facturación Electrónica del SII. Si el botón indica que el PDF debería estar disponible y falla, probá de nuevo más tarde o consultá al administrador.</p></details>
         <details><summary>No encuentro un producto Finnegans</summary><p>Buscalo por parte del nombre o por código. Comprobá que elegiste la empresa SII correcta. En Equivalencias, usá <strong>Sincronizar productos</strong> o <strong>Resincronizar productos</strong>: se actualizará el catálogo de su base particular o el del certificado, según la configuración de esa empresa.</p></details>
@@ -141,7 +154,7 @@
       <p class="sin-resultados" id="sinResultados" hidden>No hay capítulos que coincidan. Probá con otra palabra.</p>
     </div>
   </div>
-  <p class="pie">Manual integrado en la aplicación <span id="manualVersion"></span> · <a href="/">Volver a la bandeja</a></p>
+  <p class="pie"><a href="/">Volver a la bandeja</a></p>
 </main>
 <script>
 (function(){
@@ -174,7 +187,12 @@
   })});
   filtrar();
   fetch("/api/version",{cache:"no-store"}).then(function(respuesta){return respuesta.ok?respuesta.json():{}})
-    .then(function(datos){if(datos.version)document.getElementById("manualVersion").textContent="v"+datos.version})
+    .then(function(datos){
+      if(!datos.version)return;
+      var version=document.getElementById("manualVersion");
+      version.textContent="v"+datos.version;
+      version.hidden=false;
+    })
     .catch(function(){/* El manual sigue disponible sin el número de versión. */});
 })();
 </script>

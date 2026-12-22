@@ -1,0 +1,77 @@
+.modal-overlay,
+.dialogo-portal::backdrop {
+  background: rgba(10, 47, 67, .55);
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  padding: 20px;
+  z-index: 50;
+  overflow: auto;
+}
+
+.modal {
+  box-sizing: border-box;
+  background: var(--fs-surface-high, #E4E5E9);
+  border: var(--fs-hairline, 1.5px solid rgba(255, 255, 255, .85));
+  border-radius: var(--fs-radius-panel, 28px);
+  color: var(--fs-ink, #202B56);
+  box-shadow: var(--fs-shadow-panel, 0 2px 20px rgba(10, 47, 67, .06));
+  font-family: var(--fs-font, Montserrat, "Segoe UI", system-ui, sans-serif);
+  width: min(460px, calc(100vw - 40px));
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+}
+
+.modal,
+.dialogo-portal form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dialogo-portal:not([open]) { display: none; }
+.modal h2 { margin: 0; font-size: 1.1rem; font-weight: 700; color: inherit; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.modal-aviso {
+  background: rgba(214, 158, 46, .12);
+  border: 1px solid rgba(214, 158, 46, .45);
+  border-radius: 10px;
+  padding: 11px 13px;
+  font-size: .84rem;
+  line-height: 1.45;
+  color: inherit;
+}
+
+.dialogo-portal p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.dialogo-portal label:not([hidden]) { display: grid; gap: 6px; font-size: .84rem; font-weight: 600; }
+.dialogo-portal input {
+  min-width: 0;
+  border: 1px solid #A3ABB6;
+  border-radius: 8px;
+  background: #fff;
+  padding: 9px 10px;
+  color: inherit;
+  font: inherit;
+}
+
+.dialogo-portal button {
+  border: 1.5px solid rgba(255, 255, 255, .85);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .5);
+  color: inherit;
+  padding: .75em 1.5em;
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dialogo-portal button:hover { background: rgba(255, 255, 255, .75); }
+.dialogo-portal button[type="submit"] { background: #F52125; color: #fff; border-color: transparent; }
+.dialogo-portal button[type="submit"]:hover { background: #9C3032; }
+.dialogo-portal :focus-visible { outline: 2px solid #0A2F43; outline-offset: 2px; }

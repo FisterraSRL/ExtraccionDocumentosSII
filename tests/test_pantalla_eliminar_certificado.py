@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def test_eliminar_certificado_muestra_facturas_y_permuta_la_lista():
@@ -36,10 +36,13 @@ def test_eliminar_certificado_muestra_facturas_y_permuta_la_lista():
     with sync_playwright() as playwright:
         navegador = playwright.chromium.launch(headless=True)
         pagina = navegador.new_page()
+        estaticos = Path(__file__).parents[1] / "app" / "static"
         pagina.route("http://test.local/configuracion", lambda ruta: ruta.fulfill(
             status=200, content_type="text/html",
-            body=(Path(__file__).parents[1] / "app" / "static" / "configuracion.html").read_text(encoding="utf-8"),
+            path=estaticos / "configuracion.html",
         ))
+        pagina.route("**/dialogos.js", lambda ruta: ruta.fulfill(path=estaticos / "dialogos.js"))
+        pagina.route("**/dialogos.css", lambda ruta: ruta.fulfill(path=estaticos / "dialogos.css"))
         pagina.route("**/api/**", responder)
         pagina.goto("http://test.local/configuracion")
         pagina.get_by_role("searchbox", name="Buscar certificados").fill("Perfil B")
@@ -50,16 +53,16 @@ def test_eliminar_certificado_muestra_facturas_y_permuta_la_lista():
         boton = pagina.get_by_role("button", name="Eliminar certificado y facturas")
         boton.wait_for(state="visible")
 
-        with pagina.expect_event("dialog") as dialogo:
-            boton.click()
-        assert "14 facturas" in dialogo.value.message
-        assert "3 facturas de empresas compartidas" in dialogo.value.message
-        dialogo.value.dismiss()
+        boton.click()
+        dialogo = pagina.get_by_role("dialog", name="Eliminar el certificado «Perfil A»")
+        expect(dialogo).to_contain_text("14 facturas")
+        expect(dialogo).to_contain_text("3 facturas de empresas compartidas")
+        dialogo.get_by_role("button", name="Cancelar").click()
+        expect(dialogo).to_be_hidden()
         assert eliminaciones == []
 
-        with pagina.expect_event("dialog") as dialogo:
-            boton.click()
-        dialogo.value.accept()
+        boton.click()
+        dialogo.get_by_role("button", name="Eliminar certificado").click()
         pagina.get_by_text("Certificado eliminado. Se quitaron 14 facturas.").wait_for()
         assert eliminaciones == [{"confirmar": True, "facturas_esperadas": 14,
                                  "empresas_esperadas": 2}]

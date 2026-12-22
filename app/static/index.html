@@ -6,6 +6,8 @@
 <title>Bandeja SII · Fisterra</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link href="/dialogos.css" rel="stylesheet">
+<script src="/dialogos.js" defer></script>
 <style>
   :root{
     /* ---------- Marca Fisterra ---------- */
@@ -332,30 +334,13 @@
   .bhe-field dd{margin:0; font-size:.92rem; font-variant-numeric:tabular-nums; color:var(--fs-ink); font-weight:600;}
 
   /* ---------- Modal ---------- */
-  .modal-overlay{
-    position:fixed; inset:0; background:rgba(10,47,67,.55); display:flex; align-items:center; justify-content:center;
-    padding:20px; z-index:50; overflow:auto;
-  }
-  .modal{
-    background:var(--fs-surface-high); border:var(--fs-hairline); border-radius:var(--fs-radius-panel); max-width:460px; width:100%;
-    padding:24px; display:flex; flex-direction:column; gap:14px; box-shadow:var(--fs-shadow-panel);
-    /* margin:auto y no solo align-items:center: centrado con flex, un modal más alto que
-       la ventana se recorta por arriba y deja los botones fuera de alcance. */
-    margin:auto; max-height:calc(100vh - 40px); overflow:auto;
-  }
-  .modal h2{margin:0; font-size:1.1rem; font-weight:700; color:var(--fs-ink);}
   .modal-error{
     background:var(--st-error-bg); border:1px solid var(--st-error-border); color:var(--st-error-fg); border-radius:10px;
     padding:11px 13px; font-size:.86rem; line-height:1.45; font-weight:500;
   }
   .modal-meta{font-size:.83rem; color:var(--fs-steel-deep); display:flex; flex-direction:column; gap:2px; font-weight:600;}
-  .modal-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:4px;}
   .certificados-acciones{flex-wrap:wrap; gap:10px;}
   .certificados-acciones .btn{flex:1 1 180px; justify-content:center; text-decoration:none;}
-  .modal-aviso{
-    background:rgba(214,158,46,.12); border:1px solid rgba(214,158,46,.45); border-radius:10px;
-    padding:11px 13px; font-size:.84rem; line-height:1.45; color:var(--fs-ink);
-  }
   .modal-lista{
     max-height:190px; overflow:auto; border:var(--fs-hairline); border-radius:10px;
     font-size:.82rem; background:rgba(255,255,255,.55);
@@ -1526,10 +1511,14 @@
       showToast("Esta empresa no tiene folios pendientes ni con error.");
       return;
     }
-    if(!window.confirm("¿Quitar de la bandeja " + cantidad + " folios pendientes o con error de " +
-      (empresa.nombre_mostrado || empresa.nombre || rut) + "?\n\n" +
-      "Se borrarán sus copias locales, incluidos los PDF guardados y las asignaciones por ítem. " +
-      "Los enviados se conservan. Los folios podrán volver a cargarse al sincronizar.")) return;
+    var confirmado = await abrirDialogoPortal({
+      titulo:"Limpiar folios pendientes y con error",
+      mensaje:"Se quitarán " + cantidad + " folios de " + (empresa.nombre_mostrado || empresa.nombre || rut) +
+        ", con sus PDF guardados y asignaciones por ítem. Los enviados se conservan. " +
+        "Podés volver a cargar los folios al sincronizar.",
+      aceptar:"Limpiar folios"
+    });
+    if(!confirmado || rut !== empresaActual || perfil !== document.getElementById("perfilDisponible").value) return;
 
     limpiandoFolios = true;
     actualizarBotonSync();
@@ -2252,14 +2241,17 @@
     });
   });
 
-  document.getElementById("renombrarBtn").addEventListener("click", function(){
+  document.getElementById("renombrarBtn").addEventListener("click", async function(){
     if(!empresaActual){ showToast("Elegí una empresa primero.", true); return; }
-    var actual = empresas.filter(function(e){ return e.rut === empresaActual; })[0] || {};
-    var nombre = window.prompt(
-      "¿Con qué nombre conocés a la empresa " + empresaActual + "?\n\n" +
-      "El SII solo entrega el RUT, así que este nombre lo ponés vos.", actual.nombre || "");
-    if(nombre === null) return;
-    apiFetch("/api/empresas/" + encodeURIComponent(empresaActual), {
+    var rut = empresaActual;
+    var actual = empresas.find(function(e){ return e.rut === rut; }) || {};
+    var nombre = await abrirDialogoPortal({
+      titulo:"Ponerle nombre a la empresa",
+      mensaje:"El nombre se mostrará en la bandeja para la empresa con RUT " + rut + ".",
+      campo:"Nombre de la empresa", valor:actual.nombre || "", aceptar:"Guardar nombre"
+    });
+    if(nombre === null || rut !== empresaActual) return;
+    apiFetch("/api/empresas/" + encodeURIComponent(rut), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ nombre: nombre })
@@ -2303,6 +2295,7 @@
   });
   document.addEventListener("keydown", function(e){
     if(e.key !== "Escape") return;
+    if(document.querySelector(".dialogo-portal[open]")) return;
     if(!document.getElementById("loginOverlay").hidden) return;
     if(!document.getElementById("certificadosOverlay").hidden) return cerrarCertificados();
     if(!document.getElementById("confirmOverlay").hidden) return cerrarConfirmacion();

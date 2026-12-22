@@ -6,6 +6,8 @@
 .buscar-lista{width:100%;padding:10px 11px;margin:0 0 10px;border:1px solid #a8b4c4;border-radius:8px;font:inherit;color:#0a2f43}
 .cabecera-pagina{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:22px}.cabecera-pagina p{margin-bottom:0}.volver{flex:none;margin-top:4px;color:#0a2f43;font-weight:700;white-space:nowrap}.gd-panel{margin-top:20px}.gd-cabecera{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap}.gd-cabecera h2{margin:0}.gd-buscar{max-width:310px}.gd-marco{display:block;width:100%;height:min(56vh,560px);min-height:260px;border:1px solid #d3dde3;border-radius:11px;background:#fbfcfd}@media(max-width:760px){.cabecera-pagina{flex-direction:column}.volver{margin-top:0}.gd-buscar{max-width:none}.gd-marco{height:52vh}}
 </style>
+<link href="/dialogos.css" rel="stylesheet">
+<script src="/dialogos.js" defer></script>
 <main class="wrap"><header class="cabecera-pagina"><div><p class="tag">Configuración</p><h1>Administración de certificados digitales</h1><p>Consultá y administrá los certificados usados para ingresar al SII. Cada perfil conserva su sesión por separado.</p></div><a class="volver" href="/">← Volver a la bandeja</a></header>
 <div class="layout"><aside class="card"><button class="nuevo" id="nuevo">+ Nuevo certificado</button><h2>Certificados existentes</h2><input class="buscar-lista" id="buscarCertificados" type="search" placeholder="Buscar certificado o RUT" aria-label="Buscar certificados"><div class="lista" id="lista"><p class="estado">Cargando certificados…</p></div></aside>
 <section class="card"><h2 id="titulo">Seleccioná un certificado</h2><p class="estado" id="estado">Elegí un certificado de la lista o creá uno nuevo.</p><form id="form" hidden><div class="form-grid">
@@ -321,19 +323,23 @@ $('activar').onclick=async()=>{
   }catch(e){aviso(e.message,'error');boton.disabled=false;boton.textContent='Usar este certificado'}
 };
 $('eliminar').onclick=async()=>{
-  const perfil=actual,boton=$('eliminar');if(!perfil||nuevo)return;
+  const perfil=actual,boton=$('eliminar');if(!perfil||nuevo||boton.disabled)return;
+  boton.disabled=true;
   aviso('');
   try{
     const impacto=await api('/api/configuracion/sii/'+encodeURIComponent(perfil)+'/limpieza');
     if(actual!==perfil)return;
-    const mensaje='¿Eliminar el certificado «'+impacto.nombre+'»?\n\n'+
-      'Se borrarán '+impacto.facturas_a_eliminar+' facturas y sus PDF de '+
+    const mensaje='Se borrarán '+impacto.facturas_a_eliminar+' facturas y sus PDF de '+
       impacto.empresas_exclusivas+' empresas exclusivas, además de las sesiones, '+
       'credenciales, permisos y catálogos de este certificado.\n'+
       (impacto.facturas_compartidas_conservadas
         ? impacto.facturas_compartidas_conservadas+' facturas de empresas compartidas se conservarán para otros certificados.\n' : '')+
       '\nEsta acción no se puede deshacer.';
-    if(!window.confirm(mensaje))return;
+    boton.disabled=false;
+    if(!await abrirDialogoPortal({
+      titulo:'Eliminar el certificado «'+impacto.nombre+'»', mensaje,
+      aceptar:'Eliminar certificado'
+    }) || actual!==perfil)return;
     boton.disabled=true;boton.textContent='Eliminando…';
     const resultado=await api('/api/configuracion/sii/'+encodeURIComponent(perfil),{
       method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({

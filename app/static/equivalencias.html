@@ -5,6 +5,8 @@
 <title>Equivalencias de productos · Fisterra</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="/dialogos.css" rel="stylesheet">
+<script src="/dialogos.js" defer></script>
 <style>
 :root{font-family:Montserrat,'Segoe UI',sans-serif;color:#0a2f43;background:#eef0f2}*{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0}button,input,select{font:inherit}button{cursor:pointer}a{color:#0a2f43;font-weight:700}
@@ -85,7 +87,11 @@ async function actualizarCatalogo(automatico=false){
 }
 async function cambiarEmpresa(){
   const rut=$('empresaSii').value;
-  if(pendientes.size&&!window.confirm('Hay relaciones sin guardar. ¿Descartarlas y cambiar de empresa?')){
+  if(pendientes.size&&!await abrirDialogoPortal({
+    titulo:'Cambiar de empresa',
+    mensaje:'Hay relaciones sin guardar. Si cambiás de empresa, se perderán esos cambios.',
+    aceptar:'Descartar y cambiar'
+  })){
     $('empresaSii').value=empresaSeleccionada;return;
   }
   empresaSeleccionada=rut;const numero=++consultaEmpresa;
